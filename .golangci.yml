@@ -1,0 +1,20 @@
+# golangci-lint v2 configuration: https://golangci-lint.run/
+version: "2"
+
+run:
+  # Also lint the integration test file, which has this build tag.
+  build-tags:
+    - integration
+
+linters:
+  # "standard" = errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - errorlint # errors compared with == instead of errors.Is/As
+    - misspell # common English misspellings in comments and strings
+    - revive # style checks, e.g. doc comments on exported names
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

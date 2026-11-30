@@ -12,10 +12,13 @@ type PGSource struct {
 	Pool *pgxpool.Pool
 }
 
+// Ping checks that PostgreSQL is reachable, connecting if needed.
 func (s PGSource) Ping(ctx context.Context) error {
 	return s.Pool.Ping(ctx)
 }
 
+// PGSMVersion returns the full pg_stat_monitor version (e.g. "2.4.1"),
+// or "" if the extension is not installed in the connected database.
 func (s PGSource) PGSMVersion(ctx context.Context) (string, error) {
 	var installed bool
 	err := s.Pool.QueryRow(ctx,
@@ -48,6 +51,7 @@ WHERE bucket_done
   AND bucket_start_time > $1
 GROUP BY datname, username, queryid`
 
+// CompletedBuckets runs completedBucketsSQL; see Source for the contract.
 func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error) {
 	rows, err := s.Pool.Query(ctx, completedBucketsSQL, after)
 	if err != nil {
