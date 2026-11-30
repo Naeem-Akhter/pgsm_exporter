@@ -1,0 +1,213 @@
+//go:build integration
+
+// Integration tests: run the real SQL against PostgreSQL + pg_stat_monitor
+// in a throwaway container built from docker/postgres. Needs Docker.
+//
+//	go test -tags integration ./...
+//
+// The build tag above keeps this file out of a plain "go test ./...".
+package collector
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
+)
+
+// startPostgres builds and starts the docker/postgres image and returns
+// its host:port. The container is removed when the test ends.
+func startPostgres(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+
+	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			FromDockerfile: testcontainers.FromDockerfile{
+				Context: "../../docker/postgres",
+				// A fixed name plus KeepImage reuses one image across runs
+				// instead of leaving a new randomly named one each time.
+				Repo:      "pgsm-exporter-it-postgres",
+				Tag:       "latest",
+				KeepImage: true,
+			},
+			Env: map[string]string{"POSTGRES_PASSWORD": "postgres"},
+			Cmd: []string{"postgres",
+				"-c", "shared_preload_libraries=pg_stat_monitor",
+				// 1-second buckets, so completed buckets appear quickly.
+				"-c", "pg_stat_monitor.pgsm_bucket_time=1",
+			},
+			ExposedPorts: []string{"5432/tcp"},
+			// The image's entrypoint starts Postgres twice: once to run
+			// init.sql, then for real. Wait for the second start.
+			WaitingFor: wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(5 * time.Minute),
+		},
+		Started: true,
+	})
+	testcontainers.CleanupContainer(t, ctr)
+	if err != nil {
+		t.Fatalf("start container: %v", err)
+	}
+
+	host, err := ctr.Host(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := ctr.MappedPort(ctx, "5432/tcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return net.JoinHostPort(host, port.Port())
+}
+
+// newPool connects as user (password = user name, as in init.sql).
+func newPool(t *testing.T, addr, user, db string) *pgxpool.Pool {
+	t.Helper()
+	dsn := fmt.Sprintf("postgres://%s:%s@%s/%s", user, user, addr, db)
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// workloadSQL is a recognizable query for the tests to count.
+const workloadSQL = "SELECT $1::int AS pgsm_it"
+
+// runWorkload executes workloadSQL n times.
+func runWorkload(t *testing.T, pool *pgxpool.Pool, n int) {
+	t.Helper()
+	for i := range n {
+		if _, err := pool.Exec(context.Background(), workloadSQL, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// workloadQueryID returns the queryid pg_stat_monitor gave workloadSQL.
+func workloadQueryID(t *testing.T, pool *pgxpool.Pool) int64 {
+	t.Helper()
+	var id int64
+	err := pool.QueryRow(context.Background(),
+		`SELECT queryid FROM pg_stat_monitor WHERE query = $1 LIMIT 1`, workloadSQL).Scan(&id)
+	if err != nil {
+		t.Fatalf("find workload queryid: %v", err)
+	}
+	return id
+}
+
+// eventually retries check every 500ms until it returns true or 30s pass.
+// The checks themselves are database activity, which makes
+// pg_stat_monitor move on to a new bucket and mark the old one done.
+func eventually(t *testing.T, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for !check() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met within 30s")
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func TestIntegration(t *testing.T) {
+	ctx := context.Background()
+	addr := startPostgres(t) // shared by the subtests: starting it is slow
+	super := newPool(t, addr, "postgres", "postgres")
+	// Read as the least-privilege role from init.sql, like in production.
+	src := PGSource{Pool: newPool(t, addr, "pgsm_exporter", "postgres")}
+
+	t.Run("version", func(t *testing.T) {
+		v, err := src.PGSMVersion(ctx)
+		if err != nil || v == "" {
+			t.Fatalf("PGSMVersion = %q, %v; want a version, nil", v, err)
+		}
+	})
+
+	t.Run("extension missing", func(t *testing.T) {
+		if _, err := super.Exec(ctx, "CREATE DATABASE noext"); err != nil {
+			t.Fatal(err)
+		}
+		noext := PGSource{Pool: newPool(t, addr, "pgsm_exporter", "noext")}
+		v, err := noext.PGSMVersion(ctx)
+		if err != nil || v != "" {
+			t.Fatalf("PGSMVersion = %q, %v; want \"\", nil", v, err)
+		}
+	})
+
+	// Reads incrementally, as the Collector does: each call asks only for
+	// buckets newer than the last one seen. Every call must be counted
+	// exactly once, including calls made between two reads. Reading a
+	// still-open bucket would lose those calls, and the total would
+	// never reach n.
+	t.Run("incremental reads count every call once", func(t *testing.T) {
+		const n = 40
+		runWorkload(t, super, n/2)
+		id := workloadQueryID(t, super)
+
+		var total int64
+		var after time.Time
+		// read is a closure: it updates total and after in place.
+		read := func() {
+			stats, err := src.CompletedBuckets(ctx, after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range stats {
+				if s.QueryID == id {
+					total += s.Calls
+				}
+				if s.LastBucket.After(after) {
+					after = s.LastBucket
+				}
+			}
+		}
+
+		read()
+		runWorkload(t, super, n/2)
+		eventually(t, func() bool {
+			read()
+			if total > n {
+				t.Fatalf("counted %d calls, want %d: some were counted twice", total, n)
+			}
+			return total == n
+		})
+	})
+
+	t.Run("collector end to end", func(t *testing.T) {
+		c := New(src, testConfig, quietLogger)
+		runWorkload(t, super, 10)
+
+		// Scrape until per-query counters appear.
+		eventually(t, func() bool {
+			return testutil.CollectAndCount(c, "pg_stat_monitor_query_calls_total") > 0
+		})
+
+		want := `
+# HELP pg_up Whether the last scrape could reach PostgreSQL (1 = yes, 0 = no).
+# TYPE pg_up gauge
+pg_up 1
+# HELP pg_stat_monitor_installed Whether the pg_stat_monitor extension is installed in the connected database.
+# TYPE pg_stat_monitor_installed gauge
+pg_stat_monitor_installed 1
+# HELP pgsm_exporter_scrape_errors_total Scrape errors, by the stage that failed.
+# TYPE pgsm_exporter_scrape_errors_total counter
+pgsm_exporter_scrape_errors_total{stage="buckets"} 0
+pgsm_exporter_scrape_errors_total{stage="ping"} 0
+pgsm_exporter_scrape_errors_total{stage="version"} 0
+`
+		if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {
+			t.Error(err)
+		}
+	})
+}
