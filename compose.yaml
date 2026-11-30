@@ -1,0 +1,16 @@
+# Local development / demo stack. Credentials here are throwaway.
+services:
+  postgres:
+    build: docker/postgres
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_monitor
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
