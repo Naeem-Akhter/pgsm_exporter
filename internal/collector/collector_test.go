@@ -54,6 +54,11 @@ func TestCollectStatus(t *testing.T) {
 # HELP pg_up Whether the last scrape could reach PostgreSQL (1 = yes, 0 = no).
 # TYPE pg_up gauge
 pg_up 0
+# HELP pgsm_exporter_scrape_errors_total Scrape errors, by the stage that failed.
+# TYPE pgsm_exporter_scrape_errors_total counter
+pgsm_exporter_scrape_errors_total{stage="buckets"} 0
+pgsm_exporter_scrape_errors_total{stage="ping"} 1
+pgsm_exporter_scrape_errors_total{stage="version"} 0
 `,
 		},
 		{
@@ -115,6 +120,20 @@ pg_stat_monitor_query_exec_time_seconds_total{datname="app",queryid="-42",userna
 		if !got.Equal(wantAfters[i]) {
 			t.Errorf("call %d: after = %v, want %v", i+1, got, wantAfters[i])
 		}
+	}
+
+	// Only the third scrape failed (the fake ran out of batches).
+	if got := testutil.ToFloat64(c.scrapeErrors.WithLabelValues(stageBuckets)); got != 1 {
+		t.Errorf("buckets errors = %v, want 1", got)
+	}
+}
+
+// TestScrapeDuration checks the duration gauge is sent even when the
+// scrape returns early. Its value varies, so only its presence is checked.
+func TestScrapeDuration(t *testing.T) {
+	c := New(&fakeSource{pingErr: errors.New("down")}, testConfig, quietLogger)
+	if n := testutil.CollectAndCount(c, "pgsm_exporter_last_scrape_duration_seconds"); n != 1 {
+		t.Errorf("got %d duration samples, want 1", n)
 	}
 }
 

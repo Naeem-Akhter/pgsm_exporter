@@ -32,6 +32,11 @@ type Collector struct {
 	mu     sync.Mutex
 	totals *totals
 
+	// scrapeErrors must survive between scrapes, so instead of a Desc it
+	// is a real CounterVec that this Collector owns and forwards.
+	scrapeErrors   *prometheus.CounterVec
+	scrapeDuration *prometheus.Desc
+
 	up         *prometheus.Desc
 	installed  *prometheus.Desc
 	info       *prometheus.Desc
@@ -43,6 +48,13 @@ type Collector struct {
 	blksHit    *prometheus.Desc
 	blksRead   *prometheus.Desc
 }
+
+// Values of the "stage" label on pgsm_exporter_scrape_errors_total.
+const (
+	stagePing    = "ping"
+	stageVersion = "version"
+	stageBuckets = "buckets"
+)
 
 // queryLabels are the variable labels on every per-query metric. Their
 // number of distinct combinations is capped by Config.TopN.
@@ -57,11 +69,24 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 	}
 	sinceStart := " since the exporter started tracking the query."
 
+	scrapeErrors := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "pgsm_exporter_scrape_errors_total",
+		Help: "Scrape errors, by the stage that failed.",
+	}, []string{"stage"})
+	// Create every series at 0 up front, so rate() and alerts work
+	// before the first error happens.
+	for _, s := range []string{stagePing, stageVersion, stageBuckets} {
+		scrapeErrors.WithLabelValues(s)
+	}
+
 	return &Collector{
 		src:    src,
 		cfg:    cfg,
 		logger: logger,
 		totals: newTotals(),
+
+		scrapeErrors:   scrapeErrors,
+		scrapeDuration: desc("pgsm_exporter_last_scrape_duration_seconds", "How long the last scrape took.", nil),
 
 		up:         desc("pg_up", "Whether the last scrape could reach PostgreSQL (1 = yes, 0 = no).", nil),
 		installed:  desc("pg_stat_monitor_installed", "Whether the pg_stat_monitor extension is installed in the connected database.", nil),
@@ -80,20 +105,30 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 // calls it once, at registration, to check for duplicate metric names.
 func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
-		c.up, c.installed, c.info, c.lastBucket, c.tracked,
+		c.scrapeDuration, c.up, c.installed, c.info, c.lastBucket, c.tracked,
 		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead,
 	} {
 		ch <- d
 	}
+	c.scrapeErrors.Describe(ch)
 }
 
 // Collect runs on every scrape of /metrics.
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
+	start := time.Now()
+	// Deferred calls run when Collect returns, by any of its return
+	// statements, so these two metrics are always sent last.
+	defer func() {
+		ch <- prometheus.MustNewConstMetric(c.scrapeDuration, prometheus.GaugeValue,
+			time.Since(start).Seconds())
+		c.scrapeErrors.Collect(ch)
+	}()
+
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.ScrapeTimeout)
 	defer cancel()
 
 	if err := c.src.Ping(ctx); err != nil {
-		c.logger.Error("cannot reach PostgreSQL", "err", err)
+		c.fail(stagePing, "cannot reach PostgreSQL", err)
 		ch <- prometheus.MustNewConstMetric(c.up, prometheus.GaugeValue, 0)
 		return
 	}
@@ -101,7 +136,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 
 	version, err := c.src.PGSMVersion(ctx)
 	if err != nil {
-		c.logger.Error("cannot check for pg_stat_monitor", "err", err)
+		c.fail(stageVersion, "cannot check for pg_stat_monitor", err)
 		return
 	}
 	if version == "" {
@@ -118,9 +153,16 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	// not move, so the next successful scrape picks up the missed buckets
 	// (as long as pg_stat_monitor still retains them).
 	if err := c.ingest(ctx); err != nil {
-		c.logger.Error("cannot read pg_stat_monitor buckets", "err", err)
+		c.fail(stageBuckets, "cannot read pg_stat_monitor buckets", err)
 	}
 	c.export(ch)
+}
+
+// fail logs a scrape error and counts it under the given stage.
+// CounterVec is safe for concurrent use, so no lock is needed.
+func (c *Collector) fail(stage, msg string, err error) {
+	c.logger.Error(msg, "stage", stage, "err", err)
+	c.scrapeErrors.WithLabelValues(stage).Inc()
 }
 
 // ingest adds newly completed buckets to the totals. Callers hold c.mu.
