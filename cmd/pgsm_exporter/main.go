@@ -1,0 +1,90 @@
+// Command pgsm_exporter serves PostgreSQL / pg_stat_monitor metrics
+// for Prometheus on /metrics.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
+)
+
+func main() {
+	// Flags fall back to environment variables, so the same binary works
+	// from a shell, systemd, or a container.
+	dsn := flag.String("pg.dsn", os.Getenv("PGSM_EXPORTER_DSN"),
+		"PostgreSQL connection string (env PGSM_EXPORTER_DSN)")
+	listen := flag.String("web.listen-address", envOr("PGSM_EXPORTER_LISTEN", ":9188"),
+		"Address to serve /metrics on (env PGSM_EXPORTER_LISTEN)")
+	timeout := flag.Duration("scrape.timeout", 5*time.Second,
+		"Maximum time one scrape may spend querying PostgreSQL")
+	flag.Parse()
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	if *dsn == "" {
+		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN")
+		os.Exit(1)
+	}
+
+	// pgxpool.New only parses the DSN; it connects lazily. So the exporter
+	// starts even if PostgreSQL is down, and reports pg_up 0 meanwhile.
+	pool, err := pgxpool.New(context.Background(), *dsn)
+	if err != nil {
+		logger.Error("invalid DSN", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	// Our own registry, rather than the global default one, so we choose
+	// exactly which collectors appear on /metrics.
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(
+		collector.New(pool, *timeout, logger),
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	)
+
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+
+	// ctx is cancelled when we receive Ctrl-C or SIGTERM (docker stop).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Serve in a goroutine so main can wait for a shutdown signal.
+	go func() {
+		logger.Info("listening", "addr", *listen)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("HTTP server failed", "err", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx) // let in-flight scrapes finish
+}
+
+// envOr returns the environment variable key, or def if it is unset.
+func envOr(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return def
+}
