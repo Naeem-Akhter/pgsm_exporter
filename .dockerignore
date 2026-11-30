@@ -1,0 +1,6 @@
+# Keep the build context small: the Dockerfile copies only go.mod, go.sum,
+# cmd/ and internal/, but Docker still uploads everything not listed here.
+.git
+.github
+bin
+docker
