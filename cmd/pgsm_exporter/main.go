@@ -30,6 +30,10 @@ func main() {
 		"Address to serve /metrics on (env PGSM_EXPORTER_LISTEN)")
 	timeout := flag.Duration("scrape.timeout", 5*time.Second,
 		"Maximum time one scrape may spend querying PostgreSQL")
+	topN := flag.Int("pgsm.top-n", 50,
+		"Export per-query metrics for at most this many queries (caps label cardinality)")
+	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
+		"Stop tracking a query after this long without activity (bounds memory)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -52,7 +56,11 @@ func main() {
 	// exactly which collectors appear on /metrics.
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(
-		collector.New(pool, *timeout, logger),
+		collector.New(collector.PGSource{Pool: pool}, collector.Config{
+			TopN:          *topN,
+			IdleTimeout:   *idle,
+			ScrapeTimeout: *timeout,
+		}, logger),
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)

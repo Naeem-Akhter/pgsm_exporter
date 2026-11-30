@@ -1,0 +1,36 @@
+package collector
+
+import (
+	"context"
+	"time"
+)
+
+// Source is everything the Collector needs from the database, expressed as
+// plain Go values. The real implementation (PGSource) runs SQL; tests use a
+// fake, so the metric logic can be tested without a running PostgreSQL.
+type Source interface {
+	Ping(ctx context.Context) error
+	// PGSMVersion returns the pg_stat_monitor version, or "" if the
+	// extension is not installed in the connected database.
+	PGSMVersion(ctx context.Context) (string, error)
+	// CompletedBuckets returns per-query stats summed over every completed
+	// bucket that started after the given time. Each bucket is final once
+	// completed, so the caller can add the result to running totals and
+	// pass the newest LastBucket back in next time.
+	CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error)
+}
+
+// QueryStat is one query's statistics, summed over the rows pg_stat_monitor
+// keeps per client IP, application, plan, etc. It is used both for the
+// stats of new buckets and for the running totals built from them.
+type QueryStat struct {
+	Datname        string
+	Username       string
+	QueryID        int64
+	LastBucket     time.Time // start of the newest bucket included
+	Calls          int64
+	ExecTimeMillis float64
+	Rows           int64
+	SharedBlksHit  int64
+	SharedBlksRead int64
+}
