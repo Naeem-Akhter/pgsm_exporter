@@ -1,0 +1,28 @@
+name: Release
+
+# Pushing a version tag (e.g. "git tag v0.1.0 && git push origin v0.1.0")
+# builds the binaries, tarballs, .deb and .rpm packages and checksums, and
+# creates a draft GitHub release with them, to review before publishing.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release and upload its files
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history: goreleaser builds the changelog from it
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: v2.20.3
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

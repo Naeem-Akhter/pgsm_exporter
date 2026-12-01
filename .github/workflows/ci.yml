@@ -64,3 +64,19 @@ jobs:
       # --version exits 0 and proves the binary starts in the runtime image.
       - name: Smoke test
         run: docker run --rm pgsm_exporter:ci --version
+
+  # Builds the release artifacts without publishing, so a broken
+  # .goreleaser.yaml or packaging file fails CI before a tag is pushed.
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: v2.20.3
+          args: release --snapshot --clean

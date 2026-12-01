@@ -1,0 +1,13 @@
+# Configuration for pgsm-exporter.service. Edit, then run:
+#   sudo systemctl enable --now pgsm-exporter
+#
+# Connection string for the pgsm_exporter database role (see README for
+# the role and extension setup), e.g.:
+#   PGSM_EXPORTER_DSN="postgres://pgsm_exporter:secret@localhost:5432/postgres"
+PGSM_EXPORTER_DSN=""
+
+# Listen address for /metrics.
+PGSM_EXPORTER_LISTEN=":9188"
+
+# Extra command-line flags, e.g. "--pgsm.top-n=100 --scrape.timeout=10s".
+PGSM_EXPORTER_ARGS=""

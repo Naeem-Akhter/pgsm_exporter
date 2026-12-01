@@ -1,0 +1,70 @@
+# goreleaser v2: https://goreleaser.com
+# Local test:  goreleaser release --snapshot --clean   (output in dist/)
+version: 2
+
+project_name: pgsm_exporter
+
+builds:
+  - main: ./cmd/pgsm_exporter
+    binary: pgsm_exporter
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    # Same variables as the Dockerfile, plus branch, user and date.
+    ldflags:
+      - -s -w
+      - -X github.com/prometheus/common/version.Version={{ .Version }}
+      - -X github.com/prometheus/common/version.Revision={{ .FullCommit }}
+      - -X github.com/prometheus/common/version.Branch={{ .Branch }}
+      - -X github.com/prometheus/common/version.BuildUser=goreleaser
+      - -X github.com/prometheus/common/version.BuildDate={{ .Date }}
+
+archives:
+  - formats: [tar.gz]
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  # Debian package names may not contain "_", hence "pgsm-exporter".
+  - package_name: pgsm-exporter
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    formats: [deb, rpm]
+    vendor: Naeem Akhter
+    maintainer: Naeem Akhter <40981522+Naeem-Akhter@users.noreply.github.com>
+    homepage: https://github.com/Naeem-Akhter/pgsm_exporter
+    description: Prometheus exporter for PostgreSQL pg_stat_monitor query statistics.
+    license: Apache-2.0
+    section: database
+    bindir: /usr/bin
+    contents:
+      - src: packaging/pgsm-exporter.service
+        dst: /usr/lib/systemd/system/pgsm-exporter.service
+      # Keep local edits on upgrade; readable only by root and the
+      # service, because the DSN contains a password.
+      - src: packaging/pgsm-exporter.default
+        dst: /etc/default/pgsm-exporter
+        type: config|noreplace
+        file_info:
+          mode: 0640
+          owner: root
+          group: pgsm-exporter
+      - src: LICENSE
+        dst: /usr/share/doc/pgsm-exporter/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/pgsm-exporter/README.md
+    scripts:
+      preinstall: packaging/scripts/preinstall.sh
+      postinstall: packaging/scripts/postinstall.sh
+      preremove: packaging/scripts/preremove.sh
+      postremove: packaging/scripts/postremove.sh
+
+changelog:
+  sort: asc
+
+release:
+  # Created as a draft, to review the notes before publishing.
+  draft: true

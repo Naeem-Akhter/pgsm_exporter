@@ -4,3 +4,5 @@
 .github
 bin
 docker
+dist
+packaging

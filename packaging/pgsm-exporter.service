@@ -1,0 +1,46 @@
+[Unit]
+Description=Prometheus exporter for PostgreSQL pg_stat_monitor
+Documentation=https://github.com/Naeem-Akhter/pgsm_exporter
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=pgsm-exporter
+Group=pgsm-exporter
+# Holds PGSM_EXPORTER_DSN (with a password), so it is not world-readable.
+EnvironmentFile=/etc/default/pgsm-exporter
+ExecStart=/usr/bin/pgsm_exporter $PGSM_EXPORTER_ARGS
+Restart=on-failure
+RestartSec=5s
+
+# Hardening: the exporter only needs to open TCP connections and listen
+# on one port, so take away everything else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+# Only this process's own /proc entries, which process_* metrics read.
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

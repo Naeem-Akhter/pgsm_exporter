@@ -32,6 +32,30 @@ which should top the "slowest queries" panel at about 200 ms per call.
 
 Stop everything with `docker compose down`.
 
+## Installing from packages
+
+Each [release](https://github.com/Naeem-Akhter/pgsm_exporter/releases) has
+`.deb` and `.rpm` packages for amd64 and arm64, plus plain tarballs. The
+packages install the binary as `/usr/bin/pgsm_exporter`, a hardened systemd
+unit `pgsm-exporter.service`, a `pgsm-exporter` system user, and the
+configuration file `/etc/default/pgsm-exporter`.
+
+```bash
+sudo apt install ./pgsm-exporter_<version>_amd64.deb   # Debian, Ubuntu
+sudo dnf install ./pgsm-exporter_<version>_amd64.rpm   # Fedora, RHEL
+```
+
+The service is not started on install, because it needs a connection
+string first. Set `PGSM_EXPORTER_DSN` in `/etc/default/pgsm-exporter`
+(see [Database setup](#database-setup)), then:
+
+```bash
+sudo systemctl enable --now pgsm-exporter
+```
+
+The packages are not signed yet, so recent Fedora releases need
+`--nosignature` (or `dnf install --nogpgcheck`).
+
 ## Running the exporter
 
 ```bash
@@ -164,6 +188,7 @@ docker/postgres/         PostgreSQL + pg_stat_monitor image (built from source)
 docker/grafana/          provisioned datasource and dashboard
 docker/prometheus/       scrape config
 docker/workload/         pgbench scripts for the demo
+packaging/               systemd unit, config file and install scripts for .deb/.rpm
 ```
 
 ```bash
@@ -172,17 +197,31 @@ go test -race -tags integration ./...    # integration tests, needs Docker
 docker compose up -d postgres            # just the database, on localhost:5432
 ```
 
+To build the release artifacts locally (into `dist/`):
+
+```bash
+goreleaser release --snapshot --clean
+```
+
+To release, push a version tag. The release workflow builds everything and
+creates a draft GitHub release to review and publish:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
 Unit tests use a fake data source. Integration tests use
 [testcontainers-go](https://golang.testcontainers.org/) to start the
 `docker/postgres` image and run the real SQL, including a check that every
 call is counted exactly once across incremental reads.
 
 CI (GitHub Actions) runs golangci-lint, `go vet`, unit and integration tests,
-builds the binary and builds and smoke-tests the Docker image.
+builds the binary, builds and smoke-tests the Docker image, and builds the
+release packages without publishing them.
 
 ## Roadmap
 
-- Packaging: `.deb` via nfpm/goreleaser, then a snap.
+- Packaging: a snap; signed `.deb`/`.rpm` packages and an APT repository.
 - A ClickHouse sink for per-query history: Prometheus for low-cardinality
   health metrics, ClickHouse for high-cardinality query analytics (the idea
   behind PMM Query Analytics).
