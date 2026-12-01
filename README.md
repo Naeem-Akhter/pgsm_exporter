@@ -1,0 +1,188 @@
+# pgsm_exporter
+
+[![CI](https://github.com/Naeem-Akhter/pgsm_exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/Naeem-Akhter/pgsm_exporter/actions/workflows/ci.yml)
+
+A Prometheus exporter for [pg_stat_monitor](https://github.com/percona/pg_stat_monitor),
+Percona's query-performance extension for PostgreSQL. Written in Go.
+
+General-purpose PostgreSQL exporters already exist (for example
+[postgres_exporter](https://github.com/prometheus-community/postgres_exporter)).
+This one does one thing: turn pg_stat_monitor's per-query statistics into
+correct Prometheus counters, with label cardinality under control.
+
+![Grafana dashboard](docs/dashboard.png)
+
+## Quick start (demo)
+
+Requires Docker with Compose.
+
+```bash
+docker compose up -d --build
+```
+
+This starts PostgreSQL 18 with pg_stat_monitor, the exporter, a light pgbench
+workload, Prometheus and Grafana. After a couple of minutes, open:
+
+- Grafana dashboard: <http://localhost:3000> (no login needed)
+- Prometheus: <http://localhost:9090>
+- Raw metrics: <http://localhost:9188/metrics>
+
+The workload includes a deliberately slow query (`SELECT pg_sleep(0.2)`),
+which should top the "slowest queries" panel at about 200 ms per call.
+
+Stop everything with `docker compose down`.
+
+## Running the exporter
+
+```bash
+go build -o bin/pgsm_exporter ./cmd/pgsm_exporter
+PGSM_EXPORTER_DSN='postgres://pgsm_exporter:secret@db:5432/postgres' ./bin/pgsm_exporter
+```
+
+or with Docker:
+
+```bash
+docker build -t pgsm_exporter .
+docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' pgsm_exporter
+```
+
+| Flag | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `--pg.dsn` | `PGSM_EXPORTER_DSN` | (required) | PostgreSQL connection string |
+| `--web.listen-address` | `PGSM_EXPORTER_LISTEN` | `:9188` | Address to serve `/metrics` on |
+| `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
+| `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
+| `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
+
+### Database setup
+
+pg_stat_monitor must be loaded at server start and created in the database
+the DSN points to:
+
+```
+# postgresql.conf
+shared_preload_libraries = 'pg_stat_monitor'
+```
+
+```sql
+CREATE EXTENSION pg_stat_monitor;
+
+-- A least-privilege login for the exporter. pg_read_all_stats lets it
+-- see statistics for all users' queries.
+CREATE ROLE pgsm_exporter LOGIN PASSWORD 'secret';
+GRANT pg_read_all_stats TO pgsm_exporter;
+```
+
+If the extension is missing, the exporter keeps running and reports
+`pg_stat_monitor_installed 0`.
+
+Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
+
+## Metrics
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `pg_up` | gauge | | 1 if the last scrape reached PostgreSQL |
+| `pg_stat_monitor_installed` | gauge | | 1 if the extension exists in the connected database |
+| `pg_stat_monitor_info` | gauge | `version` | Extension version; value is always 1 |
+| `pg_stat_monitor_query_calls_total` | counter | `datname`, `username`, `queryid` | Executions |
+| `pg_stat_monitor_query_exec_time_seconds_total` | counter | `datname`, `username`, `queryid` | Execution time |
+| `pg_stat_monitor_query_rows_total` | counter | `datname`, `username`, `queryid` | Rows returned or affected |
+| `pg_stat_monitor_query_shared_blks_hit_total` | counter | `datname`, `username`, `queryid` | Shared buffer hits |
+| `pg_stat_monitor_query_shared_blks_read_total` | counter | `datname`, `username`, `queryid` | Shared blocks read from disk or OS cache |
+| `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
+| `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
+| `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
+| `pgsm_exporter_scrape_errors_total` | counter | `stage` | Scrape errors by stage: `ping`, `version`, `buckets` |
+
+Per-query counters start when the exporter first sees a query. Useful queries:
+
+```promql
+# Top 10 queries by load (execution seconds per second)
+topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))
+
+# Mean time per call
+rate(pg_stat_monitor_query_exec_time_seconds_total[5m])
+  / rate(pg_stat_monitor_query_calls_total[5m])
+```
+
+Use rate windows of several minutes: the counters only move once per
+pg_stat_monitor bucket (60 s by default).
+
+To see the SQL behind a `queryid`:
+
+```sql
+SELECT query FROM pg_stat_monitor WHERE queryid = <queryid> LIMIT 1;
+```
+
+## Design notes
+
+**Buckets become counters.** pg_stat_monitor does not keep running totals as
+pg_stat_statements does. It stores statistics per time bucket (60 s by
+default) and keeps only the last few buckets (10 by default). Prometheus
+counters must only go up, so the exporter builds its own totals: each scrape
+asks for completed buckets newer than the last one counted, adds them, and
+exports the sums. A completed bucket never changes, so each one is counted
+exactly once.
+
+Consequences:
+
+- Counters reset when the exporter restarts, which Prometheus handles like
+  any counter reset. On startup the exporter counts the buckets that
+  pg_stat_monitor still retains.
+- `pg_stat_monitor_reset()` and PostgreSQL restarts do not reset the
+  counters, because the totals live in the exporter.
+- If a scrape fails, the totals are exported unchanged and the missed
+  buckets are counted on the next successful scrape, as long as
+  pg_stat_monitor still retains them.
+- Concurrent scrapes are serialized with a mutex so the same bucket cannot
+  be counted twice.
+
+**Cardinality.** Each `(datname, username, queryid)` is one series per
+metric. Only the top `--pgsm.top-n` queries by total execution time are
+exported. The SQL text is deliberately not a label. pg_stat_monitor also
+splits rows by client IP, application name, plan and top-level flag; the
+exporter sums those away.
+
+**Memory.** Totals for a query are dropped after `--pgsm.idle-timeout`
+without activity. Time is measured with the database's bucket timestamps,
+so clock skew between the exporter and the database does not matter.
+`pg_stat_monitor_tracked_queries` shows how many queries are held.
+
+**Ranking trade-off.** Top-N ranks by execution time accumulated since the
+exporter started tracking each query, so a new expensive query can take a
+while to overtake a long-running moderate one.
+
+## Development
+
+```
+cmd/pgsm_exporter/       main: flags, HTTP server, graceful shutdown
+internal/collector/      prometheus.Collector, SQL, running totals
+docker/postgres/         PostgreSQL + pg_stat_monitor image (built from source)
+docker/grafana/          provisioned datasource and dashboard
+docker/prometheus/       scrape config
+docker/workload/         pgbench scripts for the demo
+```
+
+```bash
+go test -race ./...                      # unit tests, no database needed
+go test -race -tags integration ./...    # integration tests, needs Docker
+docker compose up -d postgres            # just the database, on localhost:5432
+```
+
+Unit tests use a fake data source. Integration tests use
+[testcontainers-go](https://golang.testcontainers.org/) to start the
+`docker/postgres` image and run the real SQL, including a check that every
+call is counted exactly once across incremental reads.
+
+CI (GitHub Actions) runs golangci-lint, `go vet`, unit and integration tests,
+builds the binary and builds and smoke-tests the Docker image.
+
+## Roadmap
+
+- Packaging: `.deb` via nfpm/goreleaser, then a snap.
+- A ClickHouse sink for per-query history: Prometheus for low-cardinality
+  health metrics, ClickHouse for high-cardinality query analytics (the idea
+  behind PMM Query Analytics).
+- A TimescaleDB sink behind the same Go interface, with an integration test
+  matrix for vanilla PostgreSQL and TimescaleDB.
