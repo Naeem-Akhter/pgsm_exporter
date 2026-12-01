@@ -1,0 +1,67 @@
+name: pgsm-exporter
+title: pgsm_exporter
+summary: Prometheus exporter for PostgreSQL pg_stat_monitor
+description: |
+  Exports per-query statistics from Percona's pg_stat_monitor extension as
+  Prometheus metrics: calls, execution time, rows and shared buffer hits
+  and reads, as counters that count each completed bucket exactly once.
+
+  The exporter runs as a service once a connection string is set:
+
+    sudo snap set pgsm-exporter dsn='postgres://pgsm_exporter@db:5432/postgres'
+
+  Other options: listen-address (default :9188) and args (extra flags,
+  for example "--pgsm.top-n=100"). See the README for the database setup.
+license: Apache-2.0
+source-code: https://github.com/Naeem-Akhter/pgsm_exporter
+issues: https://github.com/Naeem-Akhter/pgsm_exporter/issues
+
+# The version is taken from git in the build step below.
+adopt-info: pgsm-exporter
+base: core24
+grade: stable
+# strict: the exporter runs in the snap sandbox and can only use the
+# interfaces listed under plugs.
+confinement: strict
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  # `pgsm-exporter --version` and other one-off runs from a shell.
+  pgsm-exporter:
+    command: bin/pgsm_exporter
+    plugs: [network]
+
+  # The service. It stays disabled until `snap set ... dsn=...`; the
+  # configure hook then enables and starts it.
+  daemon:
+    command: bin/run-daemon
+    daemon: simple
+    install-mode: disable
+    restart-condition: on-failure
+    plugs:
+      - network       # connect to PostgreSQL
+      - network-bind  # listen for Prometheus scrapes
+
+parts:
+  pgsm-exporter:
+    # nil plugin: we run go build ourselves, with the same flags as the
+    # Dockerfile and goreleaser.
+    plugin: nil
+    source: .
+    build-snaps: [go/1.27/stable]
+    build-packages: [git]
+    override-build: |
+      # The project directory may belong to another user in the build
+      # container, and git refuses to read such a repository by default.
+      git config --global --add safe.directory "$CRAFT_PROJECT_DIR"
+      VERSION="$(git -C "$CRAFT_PROJECT_DIR" describe --tags --always --dirty | sed 's/^v//')"
+      REVISION="$(git -C "$CRAFT_PROJECT_DIR" rev-parse HEAD)"
+      craftctl set version="$VERSION"
+      V=github.com/prometheus/common/version
+      CGO_ENABLED=0 go build -trimpath \
+        -ldflags "-s -w -X $V.Version=$VERSION -X $V.Revision=$REVISION -X $V.BuildUser=snapcraft" \
+        -o "$CRAFT_PART_INSTALL/bin/pgsm_exporter" ./cmd/pgsm_exporter
+      install -m 0755 snap/local/run-daemon "$CRAFT_PART_INSTALL/bin/run-daemon"

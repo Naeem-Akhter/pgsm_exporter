@@ -1,0 +1,14 @@
+#!/bin/sh
+# Entry point of the pgsm-exporter.daemon service: turns the `snap set`
+# options into the exporter's environment variables and flags.
+set -eu
+
+# Environment variables rather than flags keep the dsn, which may hold a
+# password, out of the process list.
+PGSM_EXPORTER_DSN="$(snapctl get dsn)"
+PGSM_EXPORTER_LISTEN="$(snapctl get listen-address)"
+export PGSM_EXPORTER_DSN PGSM_EXPORTER_LISTEN
+
+# args holds several flags, so it is split on spaces on purpose.
+# shellcheck disable=SC2046
+exec "$SNAP/bin/pgsm_exporter" $(snapctl get args)

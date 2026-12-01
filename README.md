@@ -56,6 +56,30 @@ sudo systemctl enable --now pgsm-exporter
 The packages are not signed yet, so recent Fedora releases need
 `--nosignature` (or `dnf install --nogpgcheck`).
 
+### Snap
+
+The snap is not in the Snap Store yet. To build it and install it locally
+(on Ubuntu, `snapcraft` builds in an LXD container):
+
+```bash
+sudo snap install snapcraft --classic
+snapcraft pack
+sudo snap install --dangerous ./pgsm-exporter_*.snap
+```
+
+The snap runs under strict confinement with only the `network` and
+`network-bind` interfaces. Its service starts once a connection string is
+set, and restarts whenever an option changes:
+
+```bash
+sudo snap set pgsm-exporter dsn='postgres://pgsm_exporter:secret@db:5432/postgres'
+sudo snap set pgsm-exporter listen-address=:9188 args='--pgsm.top-n=100'
+sudo snap logs pgsm-exporter
+```
+
+`sudo snap unset pgsm-exporter dsn` stops and disables it again. Snap
+options are readable only by root.
+
 ## Running the exporter
 
 ```bash
@@ -189,6 +213,7 @@ docker/grafana/          provisioned datasource and dashboard
 docker/prometheus/       scrape config
 docker/workload/         pgbench scripts for the demo
 packaging/               systemd unit, config file and install scripts for .deb/.rpm
+snap/                    snapcraft.yaml, configure hook and service wrapper
 ```
 
 ```bash
@@ -216,12 +241,14 @@ Unit tests use a fake data source. Integration tests use
 call is counted exactly once across incremental reads.
 
 CI (GitHub Actions) runs golangci-lint, `go vet`, unit and integration tests,
-builds the binary, builds and smoke-tests the Docker image, and builds the
-release packages without publishing them.
+builds the binary, builds and smoke-tests the Docker image, builds the
+release packages without publishing them, and builds the snap and checks
+that its service starts under strict confinement.
 
 ## Roadmap
 
-- Packaging: a snap; signed `.deb`/`.rpm` packages and an APT repository.
+- Packaging: publish the snap to the Snap Store; signed `.deb`/`.rpm`
+  packages and an APT repository.
 - A ClickHouse sink for per-query history: Prometheus for low-cardinality
   health metrics, ClickHouse for high-cardinality query analytics (the idea
   behind PMM Query Analytics).

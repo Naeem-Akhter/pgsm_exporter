@@ -6,3 +6,4 @@ bin
 docker
 dist
 packaging
+snap

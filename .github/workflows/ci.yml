@@ -80,3 +80,22 @@ jobs:
         with:
           version: v2.20.3
           args: release --snapshot --clean
+
+  # Builds the snap in an LXD container and checks that the service starts
+  # under strict confinement, which needs AppArmor and so a real Ubuntu host.
+  snap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # git describe needs the tags for the version
+      - uses: snapcore/action-build@v1
+        id: build
+      - name: Install and smoke test
+        run: |
+          sudo snap install --dangerous ${{ steps.build.outputs.snap }}
+          pgsm-exporter --version
+          # No database here: the service must still start, listen and
+          # report pg_up 0, which proves the network-bind plug works.
+          sudo snap set pgsm-exporter dsn=postgres://nobody@127.0.0.1:1/postgres
+          curl -sf --retry 10 --retry-all-errors --retry-delay 1 localhost:9188/metrics | grep '^pg_up 0'

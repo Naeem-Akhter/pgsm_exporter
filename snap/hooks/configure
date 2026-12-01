@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs on install and after every `snap set` / `snap unset`.
+set -eu
+
+if [ -z "$(snapctl get listen-address)" ]; then
+    snapctl set listen-address=:9188
+fi
+
+# The service is useless without a connection string: run it only when
+# one is set, and restart it so changed options take effect.
+if [ -n "$(snapctl get dsn)" ]; then
+    snapctl start --enable pgsm-exporter.daemon
+    snapctl restart pgsm-exporter.daemon
+else
+    snapctl stop --disable pgsm-exporter.daemon
+fi
