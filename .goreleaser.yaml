@@ -63,7 +63,8 @@ nfpms:
       postremove: packaging/scripts/postremove.sh
 
 changelog:
-  sort: asc
+  # Newest first, in git order. ("asc"/"desc" would sort by message text.)
+  sort: ""
 
 release:
   # Created as a draft, to review the notes before publishing.
