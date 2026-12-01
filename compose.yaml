@@ -33,6 +33,13 @@ services:
   # slow query and a full-table scan.
   workload:
     image: postgres:18
+    # Stop promptly instead of being killed after the 10s timeout:
+    # - the postgres image's STOPSIGNAL is SIGINT (Postgres fast
+    #   shutdown), which this shell script ignores, so use SIGTERM;
+    # - a shell running as PID 1 ignores SIGTERM too, so run a minimal
+    #   init as PID 1 that passes the signal on.
+    init: true
+    stop_signal: SIGTERM
     environment:
       PGHOST: postgres
       PGUSER: postgres
