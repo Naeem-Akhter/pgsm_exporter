@@ -81,19 +81,33 @@ jobs:
           version: v2.20.3
           args: release --snapshot --clean
 
-  # Builds the snap in an LXD container and checks that the service starts
-  # under strict confinement, which needs AppArmor and so a real Ubuntu host.
+  # Builds the snap and checks that the service starts under strict
+  # confinement, which needs AppArmor and so a real Ubuntu host.
   snap:
-    runs-on: ubuntu-latest
+    # core24 is Ubuntu 24.04, so the runner itself is a matching build
+    # environment and --destructive-mode can build on it without LXD.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # git describe needs the tags for the version
-      - uses: snapcore/action-build@v1
-        id: build
+      # Every step that downloads from the Snap Store is retried: the Store
+      # sometimes times out or resets connections from GitHub's runners.
+      - name: Build
+        run: |
+          retry() {
+            for attempt in 1 2 3 4 5; do
+              "$@" && return 0
+              echo "attempt $attempt failed: $*"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          retry sudo snap install snapcraft --classic
+          retry sudo snapcraft pack --destructive-mode
       - name: Install and smoke test
         run: |
-          sudo snap install --dangerous ${{ steps.build.outputs.snap }}
+          sudo snap install --dangerous ./pgsm-exporter_*.snap
           pgsm-exporter --version
           # No database here: the service must still start, listen and
           # report pg_up 0, which proves the network-bind plug works.
