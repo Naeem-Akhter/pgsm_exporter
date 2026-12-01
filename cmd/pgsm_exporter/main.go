@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,12 +17,25 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
+	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/prometheus/common/version"
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 )
 
+// program is the name used in --version output and the build_info metric.
+const program = "pgsm_exporter"
+
 func main() {
+	// version.Version is set at build time with
+	//   -ldflags "-X github.com/prometheus/common/version.Version=1.2.3"
+	// (goreleaser and the Dockerfile do this). A plain "go build" leaves it
+	// empty; the git revision is still filled in from Go's build info.
+	if version.Version == "" {
+		version.Version = "dev"
+	}
+
 	// Flags fall back to environment variables, so the same binary works
 	// from a shell, systemd, or a container.
 	dsn := flag.String("pg.dsn", os.Getenv("PGSM_EXPORTER_DSN"),
@@ -34,9 +48,16 @@ func main() {
 		"Export per-query metrics for at most this many queries (caps label cardinality)")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
+	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
 
+	if *showVersion {
+		fmt.Println(version.Print(program))
+		os.Exit(0)
+	}
+
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	logger.Info("starting "+program, "version", version.Version, "revision", version.GetRevision())
 
 	if *dsn == "" {
 		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN")
@@ -61,6 +82,8 @@ func main() {
 			IdleTimeout:   *idle,
 			ScrapeTimeout: *timeout,
 		}, logger),
+		// pgsm_exporter_build_info{version, revision, goversion, ...} 1
+		versioncollector.NewCollector(program),
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)

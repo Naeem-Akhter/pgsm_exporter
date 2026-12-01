@@ -53,6 +53,7 @@ docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' pgsm_exporter
 | `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
+| `--version` | | | Print version information and exit |
 
 ### Database setup
 
@@ -94,6 +95,7 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
 | `pgsm_exporter_scrape_errors_total` | counter | `stage` | Scrape errors by stage: `ping`, `version`, `buckets` |
+| `pgsm_exporter_build_info` | gauge | `version`, `revision`, `branch`, `goversion`, `goos`, `goarch`, `tags` | Build information; value is always 1 |
 
 Per-query counters start when the exporter first sees a query. Useful queries:
 

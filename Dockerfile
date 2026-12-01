@@ -11,9 +11,19 @@ RUN go mod download
 
 COPY cmd ./cmd
 COPY internal ./internal
+# Version and git revision for --version and pgsm_exporter_build_info.
+# .git is not in the build context, so Go cannot read the revision
+# itself; pass both in, e.g.
+#   docker build --build-arg VERSION=0.1.0 --build-arg REVISION=$(git rev-parse HEAD) .
+ARG VERSION=dev
+ARG REVISION=""
 # CGO_ENABLED=0: a fully static binary that needs no C library at runtime.
 # -trimpath: no local file paths in the binary. -s -w: drop debug symbols.
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+# -X sets a string variable in a package at link time.
+RUN CGO_ENABLED=0 go build -trimpath \
+        -ldflags="-s -w \
+          -X github.com/prometheus/common/version.Version=${VERSION} \
+          -X github.com/prometheus/common/version.Revision=${REVISION}" \
         -o /out/pgsm_exporter ./cmd/pgsm_exporter
 
 # --- runtime stage ----------------------------------------------------

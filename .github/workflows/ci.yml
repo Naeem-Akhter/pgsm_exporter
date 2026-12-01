@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build image
-        run: docker build -t pgsm_exporter:ci .
-      # --help exits 0 and proves the binary starts in the runtime image.
+        run: docker build --build-arg REVISION=${{ github.sha }} -t pgsm_exporter:ci .
+      # --version exits 0 and proves the binary starts in the runtime image.
       - name: Smoke test
-        run: docker run --rm pgsm_exporter:ci --help
+        run: docker run --rm pgsm_exporter:ci --version
