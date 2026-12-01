@@ -186,3 +186,8 @@ builds the binary and builds and smoke-tests the Docker image.
   behind PMM Query Analytics).
 - A TimescaleDB sink behind the same Go interface, with an integration test
   matrix for vanilla PostgreSQL and TimescaleDB.
+
+## License
+
+Copyright 2026 Naeem Akhter.
+Licensed under the [Apache License, Version 2.0](LICENSE).
