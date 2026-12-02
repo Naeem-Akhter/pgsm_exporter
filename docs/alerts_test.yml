@@ -1,0 +1,38 @@
+# Unit tests for alerts.yml:  promtool test rules docs/alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: pgsm_exporter_missed_buckets_total{instance="db1"}
+        values: 0 0 0 6 6 6
+      - series: pg_stat_monitor_errors_total{instance="db1",sqlcode="40P01"}
+        values: 0 0 1 1 1 1
+      - series: pg_stat_monitor_errors_total{instance="db1",sqlcode="22012"}
+        values: 0+120x15 # 2 per second
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PgStatMonitorMissedBuckets
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PgStatMonitorMissedBuckets
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1}
+            exp_annotations:
+              summary: pgsm_exporter missed 6 pg_stat_monitor buckets on db1
+              description: >-
+                Statistics from those buckets are lost. The exporter was down or could
+                not reach PostgreSQL for longer than pgsm_max_buckets x pgsm_bucket_time.
+      - eval_time: 3m
+        alertname: PgStatMonitorDeadlocks
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1}
+            exp_annotations:
+              summary: Deadlocks on db1
+      - eval_time: 15m
+        alertname: PgStatMonitorErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1, sqlcode: "22012"}
+            exp_annotations:
+              summary: More than 1 failed statement per second with SQLSTATE 22012 on db1

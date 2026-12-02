@@ -11,6 +11,14 @@ services:
       - postgres
       - -c
       - shared_preload_libraries=pg_stat_monitor
+      # Finer latency ranges than the default (20 ranges from 1 ms to
+      # 100 s, each about 1.8x the last), so percentiles are closer to the
+      # truth: the most ranges allowed (50), up to 10 s, each about 1.2x
+      # the last. See "Metrics" in the README.
+      - -c
+      - pg_stat_monitor.pgsm_histogram_max=10000
+      - -c
+      - pg_stat_monitor.pgsm_histogram_buckets=50
     ports:
       - "5432:5432"
     healthcheck:
@@ -30,7 +38,7 @@ services:
 
   # Steady, throttled traffic (20 transactions/s in total) so the
   # dashboard has something to show: pgbench's built-in scripts plus a
-  # slow query and a full-table scan.
+  # slow query, a full-table scan and a statement that fails.
   workload:
     image: postgres:18
     # Stop promptly instead of being killed after the 10s timeout:
@@ -52,6 +60,9 @@ services:
     command:
       - |
         pgbench -i -q
+        # A statement that fails every few seconds, for the error panels.
+        # (pgbench stops a client on any error, so it runs from psql.)
+        while true; do psql -qc 'SELECT 1/0' 2>/dev/null; sleep 3; done &
         while true; do
           pgbench -n -c 2 -R 20 -T 600 \
             -b tpcb-like@10 -b select-only@10 \
@@ -65,6 +76,7 @@ services:
     image: prom/prometheus:v3.16.0
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docs/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
       - "9090:9090"
     depends_on:

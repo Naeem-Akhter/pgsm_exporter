@@ -28,7 +28,12 @@ workload, Prometheus and Grafana. After a couple of minutes, open:
 - Raw metrics: <http://localhost:9188/metrics>
 
 The workload includes a deliberately slow query (`SELECT pg_sleep(0.2)`),
-which should top the "slowest queries" panel at about 200 ms per call.
+which should top the "slowest queries" panel at about 200 ms per call and
+the p99 panel at about 210 ms (the top of its histogram range), and a
+statement that fails with division by zero (SQLSTATE `22012`) every few
+seconds. Prometheus loads the alerting rules from
+[`docs/alerts.yml`](docs/alerts.yml); see them at
+<http://localhost:9090/alerts>.
 
 Stop everything with `docker compose down`.
 
@@ -242,6 +247,10 @@ the counter says data could be missing, not how much. Alert on it:
   annotations:
     summary: pg_stat_monitor overwrote buckets before pgsm_exporter read them
 ```
+
+This rule and others (latency regression, error rate, deadlocks,
+PostgreSQL unreachable) are in [`docs/alerts.yml`](docs/alerts.yml), with
+`promtool` unit tests in `docs/alerts_test.yml`.
 
 Raise `pgsm_max_buckets` (it costs shared memory) if the exporter may be
 away longer than the window, for example during upgrades.
