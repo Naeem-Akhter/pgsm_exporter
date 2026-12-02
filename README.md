@@ -39,7 +39,9 @@ seconds. Prometheus loads the alerting rules from
 [`docs/alerts.yml`](docs/alerts.yml); see them at
 <http://localhost:9090/alerts>.
 
-Stop everything with `docker compose down`.
+Stop everything with `docker compose down`. If you ran the demo before
+v0.4, start with `docker compose down -v` once, so the database is
+recreated with the extensions the newer demo uses.
 
 ## Installing from packages
 
@@ -139,6 +141,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
+| `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -399,6 +402,7 @@ while the rest of the scrape carries on.
 | Module | Reads | Metrics |
 |---|---|---|
 | `activity` | `pg_stat_activity`, `pg_locks`, `pg_blocking_pids()` | `pg_stat_activity_sessions{datname,state,wait_event_type}`; `pg_stat_activity_query_sessions{datname,queryid,state,wait_event_type}` (non-idle sessions per query, top `--collector.activity.top-n`); `pg_locks_blocked_sessions` and `pg_locks_blocked_max_wait_seconds` `{datname,blocking_queryid,blocking_state}` |
+| `wait_sampling` | `pg_wait_sampling_profile` ([pg_wait_sampling](https://github.com/postgrespro/pg_wait_sampling), preloaded and created) | `pg_wait_sampling_seconds_total{event_type,event}`; `pg_wait_sampling_query_seconds_total{queryid,event_type}` (top `--collector.wait_sampling.top-n`); `pg_wait_sampling_profile_period_seconds` |
 
 **activity.** `queryid` here is PostgreSQL's `query_id`, which is the same
 value as pg_stat_monitor's `queryid` (checked by an integration test), so
@@ -414,6 +418,23 @@ locked) do not have a query id yet, so they count in
 `pg_stat_activity_sessions` but not per query.
 `pg_blocking_pids()` briefly takes the lock manager's locks, so it is only
 called for sessions already waiting on a lock.
+
+**wait_sampling.** pg_wait_sampling samples every process every
+`profile_period` (10 ms) and counts samples per wait event and query.
+Samples × period is time, so `rate(pg_wait_sampling_seconds_total[5m])`
+is the average number of sessions in each wait event: an "average active
+sessions" view, per query too. Running on CPU shows as
+`event_type="CPU"`; idle waits (background processes' `Activity`, and
+sessions waiting for their next statement) are left out. The exporter keeps its own totals from each row's increase, so
+`pg_wait_sampling_reset_profile()` does not reset the counters.
+
+```promql
+# Average active sessions by wait event type
+sum by (event_type) (rate(pg_wait_sampling_seconds_total[5m]))
+
+# Where one query spends its time
+sum by (event_type) (rate(pg_wait_sampling_query_seconds_total{queryid="<id>"}[5m]))
+```
 
 ```promql
 # Who is blocking whom, by the blocking query
