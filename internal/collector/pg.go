@@ -97,22 +97,25 @@ func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]Quer
 	return stats, rows.Err()
 }
 
-// bucketConfigSQL reads the bucket settings. Both are set at server start
+// bucketConfigSQL reads the bucket settings and whether plans are
+// captured (pgsm_enable_query_plan, which any session may change). Both are set at server start
 // (they size shared memory), and any role may read them. pg_settings gives
 // the bare number in the setting's base unit (seconds for the bucket
 // time); current_setting() would format it with a unit, e.g. "1min".
 const bucketConfigSQL = `
 SELECT max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_bucket_time'),
        max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_max_buckets'),
+       coalesce(bool_or(setting = 'on') FILTER (WHERE name = 'pg_stat_monitor.pgsm_enable_query_plan'), false),
        statement_timestamp()
 FROM pg_settings
-WHERE name IN ('pg_stat_monitor.pgsm_bucket_time', 'pg_stat_monitor.pgsm_max_buckets')`
+WHERE name IN ('pg_stat_monitor.pgsm_bucket_time', 'pg_stat_monitor.pgsm_max_buckets',
+               'pg_stat_monitor.pgsm_enable_query_plan')`
 
 // BucketConfig runs bucketConfigSQL; see Source for the contract.
 func (s PGSource) BucketConfig(ctx context.Context) (BucketConfig, error) {
 	var seconds int
 	var cfg BucketConfig
-	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.Now)
+	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.PlanCapture, &cfg.Now)
 	cfg.Duration = time.Duration(seconds) * time.Second
 	return cfg, err
 }
@@ -192,6 +195,44 @@ func (s PGSource) CompletedErrors(ctx context.Context, after, upTo time.Time) ([
 			return nil, err
 		}
 		stats = append(stats, e)
+	}
+	return stats, rows.Err()
+}
+
+// completedPlansSQL counts calls per query, bucket and plan text. The
+// plan text, not planid, is returned: planid hashes the plan including
+// its constants, so the Collector fingerprints the text itself (see
+// planShape). query_plan is NULL unless pgsm_enable_query_plan is on.
+const completedPlansSQL = `
+SELECT coalesce(datname, ''),
+       coalesce(username, ''),
+       queryid,
+       bucket_start_time,
+       query_plan,
+       sum(calls)::bigint
+FROM pg_stat_monitor
+WHERE bucket_done
+  AND bucket_start_time > $1
+  AND bucket_start_time <= $2
+  AND query_plan IS NOT NULL
+  AND query_plan <> ''
+GROUP BY datname, username, queryid, bucket_start_time, query_plan`
+
+// CompletedPlans runs completedPlansSQL; see Source for the contract.
+func (s PGSource) CompletedPlans(ctx context.Context, after, upTo time.Time) ([]PlanStat, error) {
+	rows, err := s.Pool.Query(ctx, completedPlansSQL, after, upTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stats []PlanStat
+	for rows.Next() {
+		var p PlanStat
+		if err := rows.Scan(&p.Datname, &p.Username, &p.QueryID, &p.Bucket, &p.Plan, &p.Calls); err != nil {
+			return nil, err
+		}
+		stats = append(stats, p)
 	}
 	return stats, rows.Err()
 }

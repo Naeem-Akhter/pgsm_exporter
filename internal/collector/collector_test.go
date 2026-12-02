@@ -31,6 +31,10 @@ type fakeSource struct {
 	errBatches [][]ErrorStat
 	errRanges  [][2]time.Time
 	errsErr    error
+	// planBatches are returned by successive CompletedPlans calls (nil
+	// once used up).
+	planBatches [][]PlanStat
+	planCapture bool
 }
 
 func (f *fakeSource) Ping(context.Context) error                  { return f.pingErr }
@@ -45,7 +49,7 @@ func (f *fakeSource) CompletedBuckets(_ context.Context, after time.Time) ([]Que
 	return next, nil
 }
 func (f *fakeSource) BucketConfig(context.Context) (BucketConfig, error) {
-	cfg := BucketConfig{Duration: time.Minute, MaxBuckets: 10}
+	cfg := BucketConfig{Duration: time.Minute, MaxBuckets: 10, PlanCapture: f.planCapture}
 	if len(f.nows) > 0 {
 		cfg.Now = f.nows[0]
 		if len(f.nows) > 1 {
@@ -64,6 +68,14 @@ func (f *fakeSource) CompletedErrors(_ context.Context, after, upTo time.Time) (
 	}
 	next := f.errBatches[0]
 	f.errBatches = f.errBatches[1:]
+	return next, nil
+}
+func (f *fakeSource) CompletedPlans(context.Context, time.Time, time.Time) ([]PlanStat, error) {
+	if len(f.planBatches) == 0 {
+		return nil, nil
+	}
+	next := f.planBatches[0]
+	f.planBatches = f.planBatches[1:]
 	return next, nil
 }
 func (f *fakeSource) HistogramBounds(context.Context) ([]float64, error) {
@@ -322,5 +334,51 @@ func TestErrorsReadFailure(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(c.scrapeErrors.WithLabelValues(stageBuckets)); got != 1 {
 		t.Errorf("buckets errors = %v, want 1", got)
+	}
+}
+
+// TestPlanChanges checks plan changes are counted per bucket across
+// scrapes, ignoring constants, and only exported for tracked plans.
+func TestPlanChanges(t *testing.T) {
+	const (
+		index = "Index Scan using t_pkey on t\n  Index Cond: (id = %d)"
+		seq   = "Seq Scan on t\n  Filter: (id = %d)"
+	)
+	src := &fakeSource{
+		version:     "2.4.1",
+		planCapture: true,
+		batches: [][]QueryStat{
+			{{QueryID: 1, LastBucket: at(2), Calls: 3}, {QueryID: 2, LastBucket: at(2), Calls: 1}},
+			{{QueryID: 1, LastBucket: at(3), Calls: 3}},
+		},
+		planBatches: [][]PlanStat{
+			{
+				// Same plan, different constants: one shape, no change.
+				{QueryID: 1, Bucket: at(1), Plan: fmt.Sprintf(index, 42), Calls: 1},
+				{QueryID: 1, Bucket: at(1), Plan: fmt.Sprintf(index, 43), Calls: 1},
+				// The seq scan wins bucket 2: one change.
+				{QueryID: 1, Bucket: at(2), Plan: fmt.Sprintf(seq, 44), Calls: 2},
+				{QueryID: 1, Bucket: at(2), Plan: fmt.Sprintf(index, 45), Calls: 1},
+			},
+			// Back to the index scan in the next scrape: a second change.
+			{{QueryID: 1, Bucket: at(3), Plan: fmt.Sprintf(index, 46), Calls: 3}},
+		},
+	}
+	c := New(src, testConfig, quietLogger)
+
+	want := `
+# HELP pg_stat_monitor_query_plan_capture_enabled Whether pg_stat_monitor captures query plans (pgsm_enable_query_plan); plan metrics need it.
+# TYPE pg_stat_monitor_query_plan_capture_enabled gauge
+pg_stat_monitor_query_plan_capture_enabled 1
+# HELP pg_stat_monitor_query_plan_changes_total Times the plan a query used most in a bucket differed from the bucket before since the exporter started tracking the query.
+# TYPE pg_stat_monitor_query_plan_changes_total counter
+pg_stat_monitor_query_plan_changes_total{datname="",queryid="1",username=""} 2
+# HELP pg_stat_monitor_query_plans Distinct plans seen for the query, ignoring constants (at most 64) since the exporter started tracking the query.
+# TYPE pg_stat_monitor_query_plans gauge
+pg_stat_monitor_query_plans{datname="",queryid="1",username=""} 2
+`
+	testutil.CollectAndCount(c) // scrape 1
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {
+		t.Error(err)
 	}
 }

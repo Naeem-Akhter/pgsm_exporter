@@ -23,6 +23,11 @@ type Source interface {
 	// later than upTo. The Collector passes the newest LastBucket of a
 	// CompletedBuckets result as upTo, so both cover the same buckets.
 	CompletedErrors(ctx context.Context, after, upTo time.Time) ([]ErrorStat, error)
+	// CompletedPlans returns how often each query ran with each plan, per
+	// completed bucket in the same (after, upTo] range as CompletedErrors.
+	// It is empty unless pg_stat_monitor captures plans
+	// (pgsm_enable_query_plan).
+	CompletedPlans(ctx context.Context, after, upTo time.Time) ([]PlanStat, error)
 	// BucketConfig returns pg_stat_monitor's bucket settings and the
 	// database's current time.
 	BucketConfig(ctx context.Context) (BucketConfig, error)
@@ -36,9 +41,10 @@ type Source interface {
 // MaxBuckets buckets of Duration each, so a bucket is overwritten
 // MaxBuckets*Duration after it starts.
 type BucketConfig struct {
-	Duration   time.Duration // pg_stat_monitor.pgsm_bucket_time
-	MaxBuckets int           // pg_stat_monitor.pgsm_max_buckets
-	Now        time.Time     // the database's clock when the settings were read
+	Duration    time.Duration // pg_stat_monitor.pgsm_bucket_time
+	MaxBuckets  int           // pg_stat_monitor.pgsm_max_buckets
+	PlanCapture bool          // pg_stat_monitor.pgsm_enable_query_plan
+	Now         time.Time     // the database's clock when the settings were read
 }
 
 // ErrorStat counts one query's failed executions with one SQLSTATE.
