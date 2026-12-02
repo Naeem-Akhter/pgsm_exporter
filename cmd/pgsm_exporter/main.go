@@ -24,6 +24,7 @@ import (
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
 )
 
 // program is the name used in --version output and the build_info metric.
@@ -64,6 +65,8 @@ func main() {
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
 		"Serve /api/v1/queries: SQL text, plans and users of a queryid, as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
+	// --collector.<name> for each optional module, plus its own options.
+	modules := module.RegisterFlags(flag.CommandLine)
 	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
 
@@ -119,6 +122,7 @@ func main() {
 	}, logger)
 	reg.MustRegister(
 		coll,
+		module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, *timeout),
 		// pgsm_exporter_build_info{version, revision, goversion, ...} 1
 		versioncollector.NewCollector(program),
 		collectors.NewGoCollector(),

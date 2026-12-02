@@ -137,6 +137,8 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
+| `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
+| `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -241,6 +243,10 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
 | `pgsm_exporter_scrape_errors_total` | counter | `stage` | Scrape errors by stage: `ping`, `version`, `settings`, `buckets` |
 | `pgsm_exporter_missed_buckets_total` | counter | | Buckets overwritten before the exporter read them (see [Data loss](#data-loss)) |
+| `pgsm_exporter_module_enabled` | gauge | `module` | 1 if the module is switched on with `--collector.<module>` |
+| `pgsm_exporter_module_available` | gauge | `module` | 1 if an enabled module can run against the database (extension present, settings right); the log says why not |
+| `pgsm_exporter_module_scrape_duration_seconds` | gauge | `module` | Duration of the module's last scrape |
+| `pgsm_exporter_module_scrape_errors_total` | counter | `module` | Failed module scrapes |
 | `pgsm_exporter_build_info` | gauge | `version`, `revision`, `branch`, `goversion`, `goos`, `goarch`, `tags` | Build information; value is always 1 |
 
 Per-query counters start when the exporter first sees a query. Useful queries:
@@ -380,6 +386,40 @@ Query text and plans can contain literal values from the application
 protected by the same TLS and basic auth as `/metrics`
 (`--web.config.file`). Turn it off with `--web.query-api=false`.
 
+## Optional modules
+
+The core reads pg_stat_monitor only. Optional modules read other
+statistics, keyed by the same `queryid` where possible, so a dashboard can
+go from "this query is slow" to "it is blocked by that one". Each module is
+off until enabled with `--collector.<module>`, and checks on every scrape
+whether it can run (an extension present, a setting on); if not,
+`pgsm_exporter_module_available{module="..."}` is 0 and the log says why,
+while the rest of the scrape carries on.
+
+| Module | Reads | Metrics |
+|---|---|---|
+| `activity` | `pg_stat_activity`, `pg_locks`, `pg_blocking_pids()` | `pg_stat_activity_sessions{datname,state,wait_event_type}`; `pg_stat_activity_query_sessions{datname,queryid,state,wait_event_type}` (non-idle sessions per query, top `--collector.activity.top-n`); `pg_locks_blocked_sessions` and `pg_locks_blocked_max_wait_seconds` `{datname,blocking_queryid,blocking_state}` |
+
+**activity.** `queryid` here is PostgreSQL's `query_id`, which is the same
+value as pg_stat_monitor's `queryid` (checked by an integration test), so
+`/api/v1/queries/<blocking_queryid>` shows the blocking SQL. It needs
+`compute_query_id` on or `auto` (pg_stat_monitor turns it on). A blocked
+session is attributed to the sessions directly blocking it; the blocker's
+query is the one it runs now or, when `idle in transaction`, the one it
+ran last, which need not be the statement that took the lock.
+`blocking_state="idle in transaction"` is the classic culprit: an
+application that opened a transaction and went away. Sessions waiting for
+a lock taken while parsing (for example on a table another session has
+locked) do not have a query id yet, so they count in
+`pg_stat_activity_sessions` but not per query.
+`pg_blocking_pids()` briefly takes the lock manager's locks, so it is only
+called for sessions already waiting on a lock.
+
+```promql
+# Who is blocking whom, by the blocking query
+sum by (blocking_queryid, blocking_state) (pg_locks_blocked_sessions)
+```
+
 ## Design notes
 
 **Buckets become counters.** pg_stat_monitor does not keep running totals as
@@ -456,6 +496,8 @@ ranks by total time since tracking started, as before v0.3.
 cmd/pgsm_exporter/       main: flags, HTTP server, graceful shutdown
 internal/collector/      prometheus.Collector, SQL, running totals
 internal/api/            JSON query API (/api/v1/queries)
+internal/module/         optional modules (--collector.<name>) and their framework
+internal/testpg/         PostgreSQL test container for integration tests
 docker/postgres/         PostgreSQL + pg_stat_monitor image (built from source)
 docker/grafana/          provisioned datasource and dashboard
 docker/prometheus/       scrape config

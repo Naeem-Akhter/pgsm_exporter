@@ -114,3 +114,35 @@ query text tell which.
 
 **Fix.** Make transactions take locks in a consistent order, keep them
 short, and retry on `40P01` in the application.
+
+## PgLocksBlockedTooLong
+
+**Meaning.** With `--collector.activity`: a session has waited more than a
+minute for a lock held by sessions running (or last running) query
+`blocking_queryid`.
+
+**Impact.** The waiting sessions are stuck; with a connection pool, a
+pile-up can exhaust connections and take the application down.
+
+**Diagnose.**
+
+1. `GET /api/v1/queries/<blocking_queryid>` for the blocker's SQL.
+2. If `blocking_state` is `idle in transaction`, the application holds a
+   transaction open without working in it. Find the sessions:
+
+    ```sql
+    SELECT pid, usename, application_name, client_addr,
+           now() - xact_start AS xact_age, query
+    FROM pg_stat_activity
+    WHERE state = 'idle in transaction' ORDER BY xact_start;
+    ```
+
+3. If it is `active`, a long statement (often DDL or a bulk update) holds
+   the lock: `SELECT * FROM pg_locks WHERE NOT granted;` shows what the
+   waiters want.
+
+**Fix.** Short term: end the blocking session with
+`SELECT pg_terminate_backend(<pid>);` if it is safe. Long term: set
+`idle_in_transaction_session_timeout`, give DDL a `lock_timeout`, and keep
+transactions short in the application.
+

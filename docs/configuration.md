@@ -17,6 +17,8 @@ a container.
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](how-it-works.md#workload-attribution) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](how-it-works.md#which-queries-are-exported). `0` ranks by total time |
+| `--collector.<module>` | | off | Enable an [optional module](modules.md), e.g. `--collector.activity` |
+| `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 

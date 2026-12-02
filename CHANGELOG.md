@@ -5,7 +5,16 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased (v0.3.0)
+## Unreleased (v0.4.0)
+
+### Added
+- Optional modules: `--collector.<module>` flags, per-scrape detection of
+  whether a module can run, and `pgsm_exporter_module_*` metrics.
+- `activity` module: sessions by state and wait event, per query, and lock
+  blocking by the blocking query (`pg_stat_activity_*`, `pg_locks_blocked_*`),
+  with the `PgLocksBlockedTooLong` alert.
+
+## v0.3.0 (2026-12-02)
 
 ### Added
 - Plan-change detection: `pg_stat_monitor_query_plan_changes_total`,
