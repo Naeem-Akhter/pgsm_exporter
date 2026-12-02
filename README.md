@@ -1,6 +1,10 @@
 # pgsm_exporter
 
 [![CI](https://github.com/Naeem-Akhter/pgsm_exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/Naeem-Akhter/pgsm_exporter/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-naeem--akhter.github.io-blue)](https://naeem-akhter.github.io/pgsm_exporter/)
+
+Documentation: <https://naeem-akhter.github.io/pgsm_exporter/> (setup,
+metrics, how it works, and a runbook for every alert).
 
 A Prometheus exporter for [pg_stat_monitor](https://github.com/percona/pg_stat_monitor),
 Percona's query-performance extension for PostgreSQL. Written in Go.
@@ -485,7 +489,10 @@ Unit tests use a fake data source. Integration tests use
 `docker/postgres` image and run the real SQL, including a check that every
 call is counted exactly once across incremental reads.
 
-CI (GitHub Actions) runs golangci-lint, `go vet`, unit and integration tests,
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request checklist
+and [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+CI (GitHub Actions) runs golangci-lint, `go vet`, govulncheck, unit and integration tests,
 builds the binary, builds and smoke-tests the Docker image, builds the
 release packages and the multi-arch release image without publishing
 them, smoke-tests that image, and builds the snap and checks

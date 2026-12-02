@@ -1,0 +1,45 @@
+# Configuration
+
+Every flag can also be given on the command line; the main ones also read
+an environment variable, so the same binary works from a shell, systemd or
+a container.
+
+| Flag | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `--pg.dsn` | `PGSM_EXPORTER_DSN` | (required) | PostgreSQL connection string |
+| `--web.listen-address` | `PGSM_EXPORTER_LISTEN` | `:9188` | Address to serve `/metrics` on |
+| `--web.config.file` | `PGSM_EXPORTER_WEB_CONFIG` | (none) | TLS and basic auth settings; see [TLS and authentication](#tls-and-basic-auth) |
+| `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
+| `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
+| `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
+| `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
+| `--web.query-api` | | `true` | Serve the [query API](query-api.md) on `/api/v1/queries` |
+| `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](how-it-works.md#workload-attribution) |
+| `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
+| `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](how-it-works.md#which-queries-are-exported). `0` ranks by total time |
+| `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
+| `--version` | | | Print version information and exit |
+
+## TLS and basic auth
+
+`--web.config.file` takes a Prometheus
+[exporter-toolkit web configuration](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md).
+It protects `/metrics` and the [query API](query-api.md) alike, and is
+reread on each connection, so certificates rotate without a restart.
+
+```yaml
+tls_server_config:
+  cert_file: /etc/pgsm-exporter/tls.crt
+  key_file: /etc/pgsm-exporter/tls.key
+basic_auth_users:
+  prometheus: $2y$10$...   # bcrypt hash, e.g. from htpasswd -nBC 10 ""
+```
+
+## Choosing the limits
+
+| Flag | Series it bounds | Rule of thumb |
+|---|---|---|
+| `--pgsm.top-n` | 6 to 8 per query | 50 covers most workloads' load |
+| `--pgsm.histogram-top-n` | about `pgsm_histogram_buckets` + 2 per query | keep it below top-n |
+| `--pgsm.errors-top-n` | 1 per (query, SQLSTATE) | 20 |
+| `--pgsm.group-by-limit` | 3 per group | number of services × routes you care about |

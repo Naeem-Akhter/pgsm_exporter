@@ -10,6 +10,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgsmexporterpostgresdown
           summary: pgsm_exporter cannot reach PostgreSQL on {{ $labels.instance }}
 
       - alert: PgStatMonitorNotInstalled
@@ -18,6 +19,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitornotinstalled
           summary: pg_stat_monitor is not installed in the database pgsm_exporter connects to on {{ $labels.instance }}
 
       # pg_stat_monitor overwrote buckets before the exporter read them, so
@@ -27,6 +29,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitormissedbuckets
           summary: pgsm_exporter missed {{ $value | humanize }} pg_stat_monitor buckets on {{ $labels.instance }}
           description: >-
             Statistics from those buckets are lost. The exporter was down or could
@@ -47,6 +50,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorquerylatencyregression
           summary: p99 latency of query {{ $labels.queryid }} in {{ $labels.datname }} is 3x higher than a day ago
           description: Now {{ $value | humanizeDuration }}. Look up the SQL with SELECT query FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}.
 
@@ -64,6 +68,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorplanchangeslower
           summary: Query {{ $labels.queryid }} in {{ $labels.datname }} changed plan and its p99 latency doubled
           description: Now {{ $value | humanizeDuration }}. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}.
 
@@ -73,6 +78,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorerrorrate
           summary: More than 1 failed statement per second with SQLSTATE {{ $labels.sqlcode }} on {{ $labels.instance }}
 
       # Deadlocks (40P01) are worth hearing about even at a low rate.
@@ -81,4 +87,5 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitordeadlocks
           summary: Deadlocks on {{ $labels.instance }}
