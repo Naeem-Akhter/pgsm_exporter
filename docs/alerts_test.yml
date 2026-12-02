@@ -36,3 +36,27 @@ tests:
           - exp_labels: {severity: warning, instance: db1, sqlcode: "22012"}
             exp_annotations:
               summary: More than 1 failed statement per second with SQLSTATE 22012 on db1
+
+  # Query 7 switches plans at minute 60 and gets 5x slower: all calls
+  # take about 0.5 ms before and about 5 ms after (le 0.001 vs 0.01).
+  - interval: 1m
+    input_series:
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="7",le="0.001"}
+        values: 0+60x60 3660x30
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="7",le="0.01"}
+        values: 0+60x90
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="7",le="+Inf"}
+        values: 0+60x90
+      - series: pg_stat_monitor_query_plan_changes_total{instance="db1",datname="app",username="u",queryid="7"}
+        values: 0x60 1x30
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: PgStatMonitorPlanChangeSlower
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: PgStatMonitorPlanChangeSlower
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1, datname: app, username: u, queryid: "7"}
+            exp_annotations:
+              summary: Query 7 in app changed plan and its p99 latency doubled
+              description: Now 9.91ms. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = 7.

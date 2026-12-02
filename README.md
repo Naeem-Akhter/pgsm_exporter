@@ -219,6 +219,9 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_query_latency_seconds` | histogram | `datname`, `username`, `queryid` | Execution time per call, from pg_stat_monitor's histogram (top `--pgsm.histogram-top-n` queries) |
 | `pg_stat_monitor_query_errors_total` | counter | `datname`, `username`, `queryid`, `sqlcode` | Executions that failed with ERROR or worse (top `--pgsm.errors-top-n`) |
 | `pg_stat_monitor_errors_total` | counter | `sqlcode` | Failed executions of all queries, by SQLSTATE |
+| `pg_stat_monitor_query_plan_changes_total` | counter | `datname`, `username`, `queryid` | Times the query's most-used plan changed from one bucket to the next (see [Plan changes](#plan-changes)) |
+| `pg_stat_monitor_query_plans` | gauge | `datname`, `username`, `queryid` | Distinct plans seen for the query, ignoring constants |
+| `pg_stat_monitor_query_plan_capture_enabled` | gauge | | 1 if `pgsm_enable_query_plan` is on; the plan metrics need it |
 | `pg_stat_monitor_tracked_query_errors` | gauge | | (query, SQLSTATE) pairs held in memory, before the top-N cut |
 | `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
@@ -269,6 +272,32 @@ numbers.
 
 Use rate windows of several minutes: the counters only move once per
 pg_stat_monitor bucket (60 s by default).
+
+### Plan changes
+
+A query that suddenly gets slower often got a new plan: statistics changed
+after `ANALYZE`, a parameter value hit a skewed column, or an index was
+dropped. With `pg_stat_monitor.pgsm_enable_query_plan = on`, pg_stat_monitor
+records the plan each execution used, and the exporter counts how often a
+query's most-used plan changes from one bucket to the next.
+
+pg_stat_monitor's own `planid` cannot be used for this: it hashes the plan
+text including constants, so `Index Cond: (id = 42)` and `(id = 43)` get
+different `planid`s for the same plan. The exporter fingerprints the plan
+text with numbers and quoted strings removed instead.
+
+```promql
+# Queries whose plan changed in the last hour
+increase(pg_stat_monitor_query_plan_changes_total[1h]) > 0
+
+# ... and whose p99 latency rose at the same time (see docs/alerts.yml)
+```
+
+Plan capture costs some CPU per statement and stores each plan's text in
+pg_stat_monitor's shared memory; measure before enabling it on a busy
+server. The `PgStatMonitorPlanChangeSlower` alert in
+[docs/alerts.yml](docs/alerts.yml) fires when a plan change comes with a
+latency regression.
 
 To see the SQL behind a `queryid`:
 

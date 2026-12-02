@@ -64,6 +64,9 @@ type Collector struct {
 	queryErrs  *prometheus.Desc
 	errs       *prometheus.Desc
 	trackedErr *prometheus.Desc
+	planOn     *prometheus.Desc
+	planChange *prometheus.Desc
+	plans      *prometheus.Desc
 }
 
 // Values of the "stage" label on pgsm_exporter_scrape_errors_total.
@@ -125,6 +128,9 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		queryErrs:  desc("pg_stat_monitor_query_errors_total", "Executions that failed with ERROR or worse, by SQLSTATE"+sinceStart, append(queryLabels[:len(queryLabels):len(queryLabels)], "sqlcode")),
 		errs:       desc("pg_stat_monitor_errors_total", "Executions of any query that failed with ERROR or worse, by SQLSTATE, since the exporter started.", []string{"sqlcode"}),
 		trackedErr: desc("pg_stat_monitor_tracked_query_errors", "(query, SQLSTATE) pairs the exporter holds error counts for (before the top-N cut).", nil),
+		planOn:     desc("pg_stat_monitor_query_plan_capture_enabled", "Whether pg_stat_monitor captures query plans (pgsm_enable_query_plan); plan metrics need it.", nil),
+		planChange: desc("pg_stat_monitor_query_plan_changes_total", "Times the plan a query used most in a bucket differed from the bucket before"+sinceStart, queryLabels),
+		plans:      desc("pg_stat_monitor_query_plans", "Distinct plans seen for the query, ignoring constants (at most 64)"+sinceStart, queryLabels),
 		latency:    desc("pg_stat_monitor_query_latency_seconds", "Execution time per call, as pg_stat_monitor's histogram"+sinceStart, queryLabels),
 	}
 }
@@ -135,7 +141,7 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.scrapeDuration, c.up, c.installed, c.info, c.bucketTime, c.maxBuckets, c.lastBucket, c.tracked,
 		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead, c.latency,
-		c.queryErrs, c.errs, c.trackedErr,
+		c.queryErrs, c.errs, c.trackedErr, c.planOn, c.planChange, c.plans,
 	} {
 		ch <- d
 	}
@@ -192,6 +198,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	}
 	ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
 	ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
+	ch <- prometheus.MustNewConstMetric(c.planOn, prometheus.GaugeValue, boolValue(cfg.PlanCapture))
 
 	bounds, err := c.src.HistogramBounds(ctx)
 	if err != nil {
@@ -236,13 +243,18 @@ func (c *Collector) ingest(ctx context.Context) error {
 		}
 	}
 	var errs []ErrorStat
+	var plans []PlanStat
 	if upTo.After(after) {
 		if errs, err = c.src.CompletedErrors(ctx, after, upTo); err != nil {
+			return err
+		}
+		if plans, err = c.src.CompletedPlans(ctx, after, upTo); err != nil {
 			return err
 		}
 	}
 	c.totals.add(stats)
 	c.totals.addErrors(errs)
+	c.totals.addPlans(plans)
 	c.totals.evictIdle(c.cfg.IdleTimeout)
 	return nil
 }
@@ -278,6 +290,10 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 		counter(c.rows, float64(q.Rows))
 		counter(c.blksHit, float64(q.SharedBlksHit))
 		counter(c.blksRead, float64(q.SharedBlksRead))
+		if p, ok := c.totals.byPlan[queryKey{q.Datname, q.Username, q.QueryID}]; ok {
+			counter(c.planChange, float64(p.changes))
+			ch <- prometheus.MustNewConstMetric(c.plans, prometheus.GaugeValue, float64(len(p.shapes)), lv...)
+		}
 		if i < c.cfg.HistogramTopN {
 			c.exportLatency(ch, q, lv)
 		}
@@ -301,4 +317,12 @@ func (c *Collector) exportLatency(ch chan<- prometheus.Metric, q QueryStat, lv [
 		}
 	}
 	ch <- prometheus.MustNewConstHistogram(c.latency, cum, q.ExecTimeMillis/1000, buckets, lv...)
+}
+
+// boolValue turns a setting into a 0/1 gauge value.
+func boolValue(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }

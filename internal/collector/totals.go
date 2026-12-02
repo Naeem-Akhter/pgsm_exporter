@@ -24,6 +24,10 @@ type totals struct {
 	// bySQLCode counts failures of all queries, so it survives the top-N
 	// cut and idle eviction. SQLSTATEs are a fixed, small set.
 	bySQLCode map[string]int64
+
+	// byPlan tracks plan changes; empty unless pg_stat_monitor captures
+	// plans (pgsm_enable_query_plan).
+	byPlan map[queryKey]*planState
 }
 
 // errorKey identifies one exported error series.
@@ -37,6 +41,7 @@ func newTotals() *totals {
 		byQuery:   make(map[queryKey]*QueryStat),
 		byError:   make(map[errorKey]*ErrorStat),
 		bySQLCode: make(map[string]int64),
+		byPlan:    make(map[queryKey]*planState),
 	}
 }
 
@@ -115,6 +120,11 @@ func (t *totals) evictIdle(idle time.Duration) {
 	for k, e := range t.byError {
 		if e.LastBucket.Before(cutoff) {
 			delete(t.byError, k)
+		}
+	}
+	for k, p := range t.byPlan {
+		if p.lastBucket.Before(cutoff) {
+			delete(t.byPlan, k)
 		}
 	}
 }

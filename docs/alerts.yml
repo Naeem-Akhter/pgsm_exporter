@@ -50,6 +50,23 @@ groups:
           summary: p99 latency of query {{ $labels.queryid }} in {{ $labels.datname }} is 3x higher than a day ago
           description: Now {{ $value | humanizeDuration }}. Look up the SQL with SELECT query FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}.
 
+      # A query got a new plan and its p99 at least doubled compared with
+      # an hour earlier. Needs pg_stat_monitor.pgsm_enable_query_plan = on.
+      - alert: PgStatMonitorPlanChangeSlower
+        expr: |
+          (
+            histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[15m])))
+            > 2 *
+            histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[15m] offset 1h)))
+          )
+          and on (instance, datname, username, queryid)
+            increase(pg_stat_monitor_query_plan_changes_total[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Query {{ $labels.queryid }} in {{ $labels.datname }} changed plan and its p99 latency doubled
+          description: Now {{ $value | humanizeDuration }}. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}.
+
       - alert: PgStatMonitorErrorRate
         expr: sum by (instance, sqlcode) (rate(pg_stat_monitor_errors_total[5m])) > 1
         for: 10m

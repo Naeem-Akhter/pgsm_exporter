@@ -19,6 +19,9 @@ services:
       - pg_stat_monitor.pgsm_histogram_max=10000
       - -c
       - pg_stat_monitor.pgsm_histogram_buckets=50
+      # Record each statement's plan, for the plan-change metrics.
+      - -c
+      - pg_stat_monitor.pgsm_enable_query_plan=on
     ports:
       - "5432:5432"
     healthcheck:

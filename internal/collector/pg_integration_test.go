@@ -141,8 +141,8 @@ func TestIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		// startPostgres sets 1-second buckets; 10 is the default count.
-		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.Now.IsZero() {
-			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets and a time", cfg)
+		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.PlanCapture || cfg.Now.IsZero() {
+			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets, no plan capture and a time", cfg)
 		}
 	})
 
@@ -273,6 +273,47 @@ func TestIntegration(t *testing.T) {
 				t.Fatalf("counted %d division-by-zero errors, want %d", got, n)
 			}
 			return got == n
+		})
+	})
+
+	// pgsm_enable_query_plan can be set per session. Force a plan change
+	// for one query and check both plans come back, under one shape each.
+	t.Run("plans", func(t *testing.T) {
+		conn, err := super.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Release()
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := conn.Exec(ctx, sql, args...); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		}
+		exec(`CREATE TABLE pgsm_it_plans AS SELECT g AS id FROM generate_series(1, 10000) g`)
+		exec(`CREATE INDEX ON pgsm_it_plans (id)`)
+		exec(`ANALYZE pgsm_it_plans`)
+		exec(`SET pg_stat_monitor.pgsm_enable_query_plan = on`)
+		const q = `SELECT id FROM pgsm_it_plans WHERE id = $1`
+		for i := range 3 {
+			exec(q, i) // index scan, different constants
+		}
+		exec(`SET enable_indexscan = off`)
+		exec(`SET enable_bitmapscan = off`)
+		exec(q, 4) // sequential scan
+
+		eventually(t, func() bool {
+			plans, err := src.CompletedPlans(ctx, time.Time{}, time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			shapes := map[uint64]int64{}
+			for _, p := range plans {
+				if strings.Contains(p.Plan, "pgsm_it_plans") {
+					shapes[planShape(p.Plan)] += p.Calls
+				}
+			}
+			return len(shapes) == 2
 		})
 	})
 
