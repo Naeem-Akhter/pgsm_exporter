@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/common/version"
 	"github.com/prometheus/exporter-toolkit/web"
 
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 )
 
@@ -59,6 +60,8 @@ func main() {
 		"Export at most this many workload groups; load from later groups is counted under the value __other__")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
+	queryAPI := flag.Bool("web.query-api", true,
+		"Serve /api/v1/queries: SQL text, plans and users of a queryid, as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
 	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
 
@@ -101,16 +104,18 @@ func main() {
 	// Our own registry, rather than the global default one, so we choose
 	// exactly which collectors appear on /metrics.
 	reg := prometheus.NewRegistry()
+	src := collector.PGSource{Pool: pool}
+	coll := collector.New(src, collector.Config{
+		TopN:          *topN,
+		HistogramTopN: *histTopN,
+		ErrorsTopN:    *errTopN,
+		IdleTimeout:   *idle,
+		ScrapeTimeout: *timeout,
+		GroupBy:       fields,
+		GroupLimit:    *groupLimit,
+	}, logger)
 	reg.MustRegister(
-		collector.New(collector.PGSource{Pool: pool}, collector.Config{
-			TopN:          *topN,
-			HistogramTopN: *histTopN,
-			ErrorsTopN:    *errTopN,
-			IdleTimeout:   *idle,
-			ScrapeTimeout: *timeout,
-			GroupBy:       fields,
-			GroupLimit:    *groupLimit,
-		}, logger),
+		coll,
 		// pgsm_exporter_build_info{version, revision, goversion, ...} 1
 		versioncollector.NewCollector(program),
 		collectors.NewGoCollector(),
@@ -125,14 +130,19 @@ func main() {
 	mux.HandleFunc("/-/healthy", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("OK\n"))
 	})
+	links := []web.LandingLinks{
+		{Address: "metrics", Text: "Metrics"},
+		{Address: "-/healthy", Text: "Health"},
+	}
+	if *queryAPI {
+		mux.Handle("/api/v1/", api.New(src, coll, *timeout, logger))
+		links = append(links, web.LandingLinks{Address: "api/v1/queries", Text: "Tracked queries (JSON)"})
+	}
 	landing, err := web.NewLandingPage(web.LandingConfig{
 		Name:        program,
 		Description: "Prometheus exporter for PostgreSQL pg_stat_monitor query statistics",
 		Version:     version.Info(),
-		Links: []web.LandingLinks{
-			{Address: "metrics", Text: "Metrics"},
-			{Address: "-/healthy", Text: "Health"},
-		},
+		Links:       links,
 	})
 	if err != nil {
 		logger.Error("cannot build landing page", "err", err)

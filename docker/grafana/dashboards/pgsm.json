@@ -405,7 +405,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Top 10 queries by execution time per second (load)",
-      "description": "Seconds of execution per wall-clock second: 1 = one backend busy with this query full time. queryid is a label, not the SQL text (text would explode label cardinality). Look it up with: SELECT query FROM pg_stat_monitor WHERE queryid = <id> LIMIT 1;",
+      "description": "Seconds of execution per wall-clock second: 1 = one backend busy with this query full time. queryid is a label, not the SQL text (text would explode label cardinality). Click a series and choose \"Show SQL\" to see its text and plan (needs the exporter reachable from your browser at the exporter_url variable).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -450,7 +450,14 @@
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 10
-          }
+          },
+          "links": [
+            {
+              "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+              "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
+              "targetBlank": true
+            }
+          ]
         },
         "overrides": []
       }
@@ -459,7 +466,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Top 10 queries by calls per second",
-      "description": "queryid is a label, not the SQL text (text would explode label cardinality). Look it up with: SELECT query FROM pg_stat_monitor WHERE queryid = <id> LIMIT 1;",
+      "description": "queryid is a label, not the SQL text (text would explode label cardinality). Click a series and choose \"Show SQL\" to see its text and plan (needs the exporter reachable from your browser at the exporter_url variable).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -504,7 +511,14 @@
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 10
-          }
+          },
+          "links": [
+            {
+              "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+              "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
+              "targetBlank": true
+            }
+          ]
         },
         "overrides": []
       }
@@ -513,7 +527,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Top 10 slowest queries (mean time per call)",
-      "description": "Execution time divided by calls over the window. queryid is a label, not the SQL text (text would explode label cardinality). Look it up with: SELECT query FROM pg_stat_monitor WHERE queryid = <id> LIMIT 1;",
+      "description": "Execution time divided by calls over the window. queryid is a label, not the SQL text (text would explode label cardinality). Click a series and choose \"Show SQL\" to see its text and plan (needs the exporter reachable from your browser at the exporter_url variable).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -558,7 +572,14 @@
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 10
-          }
+          },
+          "links": [
+            {
+              "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+              "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
+              "targetBlank": true
+            }
+          ]
         },
         "overrides": []
       }
@@ -666,7 +687,14 @@
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 10
-          }
+          },
+          "links": [
+            {
+              "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+              "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
+              "targetBlank": true
+            }
+          ]
         },
         "overrides": []
       }
@@ -801,7 +829,7 @@
       "id": 16,
       "type": "timeseries",
       "title": "Top 10 failing queries",
-      "description": "Failures per second by query and SQLSTATE. A failed statement gets its own queryid in pg_stat_monitor; look it up with SELECT query FROM pg_stat_monitor WHERE queryid = <id> LIMIT 1;",
+      "description": "Failures per second by query and SQLSTATE. A failed statement gets its own queryid in pg_stat_monitor; click a series and choose \"Show SQL\".",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -846,7 +874,14 @@
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 10
-          }
+          },
+          "links": [
+            {
+              "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+              "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
+              "targetBlank": true
+            }
+          ]
         },
         "overrides": []
       }
@@ -959,5 +994,20 @@
         "overrides": []
       }
     }
-  ]
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "exporter_url",
+        "label": "Exporter URL",
+        "type": "textbox",
+        "query": "http://localhost:9188",
+        "current": {
+          "text": "http://localhost:9188",
+          "value": "http://localhost:9188"
+        },
+        "description": "Where your browser reaches pgsm_exporter, for the Show SQL links."
+      }
+    ]
+  }
 }
