@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -47,10 +48,13 @@ func (f *fakeSource) BucketConfig(context.Context) (BucketConfig, error) {
 	}
 	return cfg, f.settingsErr
 }
+func (f *fakeSource) HistogramBounds(context.Context) ([]float64, error) {
+	return []float64{0.001, 0.01, math.Inf(1)}, nil
+}
 
 var (
 	quietLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	testConfig  = Config{TopN: 10, IdleTimeout: time.Hour, ScrapeTimeout: time.Second}
+	testConfig  = Config{TopN: 10, HistogramTopN: 10, IdleTimeout: time.Hour, ScrapeTimeout: time.Second}
 )
 
 // TestCollectStatus checks pg_up / pg_stat_monitor_installed. It is
@@ -206,5 +210,37 @@ func TestSettingsErrorSkipsRead(t *testing.T) {
 	}
 	if len(src.afters) != 0 {
 		t.Errorf("CompletedBuckets called %d times, want 0", len(src.afters))
+	}
+}
+
+// TestLatencyHistogram checks per-range counts become cumulative buckets,
+// add up across buckets, and are limited to the top HistogramTopN queries.
+func TestLatencyHistogram(t *testing.T) {
+	src := &fakeSource{
+		version: "2.4.1",
+		batches: [][]QueryStat{
+			{
+				{QueryID: 1, LastBucket: at(1), Calls: 4, ExecTimeMillis: 1000, Resp: []int64{2, 1, 1}},
+				{QueryID: 2, LastBucket: at(1), Calls: 1, ExecTimeMillis: 1, Resp: []int64{1, 0, 0}},
+			},
+			{{QueryID: 1, LastBucket: at(2), Calls: 2, ExecTimeMillis: 500, Resp: []int64{0, 2, 0}}},
+		},
+	}
+	cfg := testConfig
+	cfg.HistogramTopN = 1 // query 2 is cheaper, so it gets no histogram
+	c := New(src, cfg, quietLogger)
+
+	want := `
+# HELP pg_stat_monitor_query_latency_seconds Execution time per call, as pg_stat_monitor's histogram since the exporter started tracking the query.
+# TYPE pg_stat_monitor_query_latency_seconds histogram
+pg_stat_monitor_query_latency_seconds_bucket{datname="",queryid="1",username="",le="0.001"} 2
+pg_stat_monitor_query_latency_seconds_bucket{datname="",queryid="1",username="",le="0.01"} 5
+pg_stat_monitor_query_latency_seconds_bucket{datname="",queryid="1",username="",le="+Inf"} 6
+pg_stat_monitor_query_latency_seconds_sum{datname="",queryid="1",username=""} 1.5
+pg_stat_monitor_query_latency_seconds_count{datname="",queryid="1",username=""} 6
+`
+	testutil.CollectAndCount(c) // scrape 1
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), "pg_stat_monitor_query_latency_seconds"); err != nil {
+		t.Error(err)
 	}
 }

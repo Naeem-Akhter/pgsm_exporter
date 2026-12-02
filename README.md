@@ -100,6 +100,7 @@ docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' pgsm_exporter
 | `--web.listen-address` | `PGSM_EXPORTER_LISTEN` | `:9188` | Address to serve `/metrics` on |
 | `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
+| `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -141,6 +142,7 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_query_rows_total` | counter | `datname`, `username`, `queryid` | Rows returned or affected |
 | `pg_stat_monitor_query_shared_blks_hit_total` | counter | `datname`, `username`, `queryid` | Shared buffer hits |
 | `pg_stat_monitor_query_shared_blks_read_total` | counter | `datname`, `username`, `queryid` | Shared blocks read from disk or OS cache |
+| `pg_stat_monitor_query_latency_seconds` | histogram | `datname`, `username`, `queryid` | Execution time per call, from pg_stat_monitor's histogram (top `--pgsm.histogram-top-n` queries) |
 | `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
@@ -157,7 +159,21 @@ topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))
 # Mean time per call
 rate(pg_stat_monitor_query_exec_time_seconds_total[5m])
   / rate(pg_stat_monitor_query_calls_total[5m])
+
+# 99th percentile time per call, per query
+histogram_quantile(0.99,
+  sum by (datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m])))
 ```
+
+pg_stat_statements only records the mean and standard deviation of a
+query's time; pg_stat_monitor also counts calls per latency range
+(`resp_calls`), which is what makes percentiles possible. The ranges come
+from the `pg_stat_monitor.pgsm_histogram_min`, `_max` and `_buckets`
+settings (by default 22 ranges from 1 ms to 100 s, logarithmic) and are
+read from the extension on each scrape, so the `le` labels always match
+the server. A percentile is only as precise as the range it falls in;
+narrow `pgsm_histogram_min`/`_max` around your real latencies for sharper
+numbers.
 
 Use rate windows of several minutes: the counters only move once per
 pg_stat_monitor bucket (60 s by default).
@@ -213,7 +229,9 @@ away longer than the window, for example during upgrades.
 
 **Cardinality.** Each `(datname, username, queryid)` is one series per
 metric. Only the top `--pgsm.top-n` queries by total execution time are
-exported. The SQL text is deliberately not a label. pg_stat_monitor also
+exported. A latency histogram adds about 24 series per query (one per
+range, plus `_sum` and `_count`), so it is exported only for the top
+`--pgsm.histogram-top-n` of them. The SQL text is deliberately not a label. pg_stat_monitor also
 splits rows by client IP, application name, plan and top-level flag; the
 exporter sums those away.
 

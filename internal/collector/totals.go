@@ -39,6 +39,7 @@ func (t *totals) add(stats []QueryStat) {
 		cur.Rows += s.Rows
 		cur.SharedBlksHit += s.SharedBlksHit
 		cur.SharedBlksRead += s.SharedBlksRead
+		addResp(cur, s.Resp)
 		if s.LastBucket.After(cur.LastBucket) {
 			cur.LastBucket = s.LastBucket
 		}
@@ -78,4 +79,20 @@ func (t *totals) top(n int) []QueryStat {
 		all = all[:n]
 	}
 	return all
+}
+
+// addResp adds a latency histogram to q's, range by range. If the number
+// of ranges changed (pg_stat_monitor's histogram settings changed with a
+// restart), the old counts no longer line up, so they start over; for
+// Prometheus that is an ordinary counter reset.
+func addResp(q *QueryStat, resp []int64) {
+	if len(resp) == 0 {
+		return
+	}
+	if len(q.Resp) != len(resp) {
+		q.Resp = make([]int64, len(resp))
+	}
+	for i, n := range resp {
+		q.Resp[i] += n
+	}
 }

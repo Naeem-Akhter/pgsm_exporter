@@ -21,6 +21,10 @@ type Source interface {
 	// BucketConfig returns pg_stat_monitor's bucket settings and the
 	// database's current time.
 	BucketConfig(ctx context.Context) (BucketConfig, error)
+	// HistogramBounds returns the upper bound, in seconds, of each range
+	// of pg_stat_monitor's latency histogram, in the order of
+	// QueryStat.Resp. The last one is +Inf.
+	HistogramBounds(ctx context.Context) ([]float64, error)
 }
 
 // BucketConfig describes pg_stat_monitor's ring of buckets: it keeps
@@ -45,4 +49,7 @@ type QueryStat struct {
 	Rows           int64
 	SharedBlksHit  int64
 	SharedBlksRead int64
+	// Resp counts executions per latency range (pg_stat_monitor's
+	// resp_calls), one element per HistogramBounds entry.
+	Resp []int64
 }

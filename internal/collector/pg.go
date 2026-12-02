@@ -2,6 +2,10 @@ package collector
 
 import (
 	"context"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -36,20 +40,40 @@ func (s PGSource) PGSMVersion(ctx context.Context) (string, error) {
 // completedBucketsSQL sums each (datname, username, queryid) over the
 // completed buckets that started after $1. sum() of bigint returns
 // numeric, hence the casts.
+//
+// resp_calls is a text[] of per-range counts, so it is summed element by
+// element in a second step (resp). The CTE is used twice, so PostgreSQL
+// materializes it: both steps see the same rows.
 const completedBucketsSQL = `
-SELECT coalesce(datname, ''),
-       coalesce(username, ''),
-       queryid,
-       max(bucket_start_time),
-       sum(calls)::bigint,
-       sum(total_exec_time)::float8,
-       sum(rows)::bigint,
-       sum(shared_blks_hit)::bigint,
-       sum(shared_blks_read)::bigint
-FROM pg_stat_monitor
-WHERE bucket_done
-  AND bucket_start_time > $1
-GROUP BY datname, username, queryid`
+WITH b AS (
+    SELECT coalesce(datname, '') AS datname,
+           coalesce(username, '') AS username,
+           queryid, bucket_start_time, calls, total_exec_time, rows,
+           shared_blks_hit, shared_blks_read, resp_calls
+    FROM pg_stat_monitor
+    WHERE bucket_done
+      AND bucket_start_time > $1
+),
+resp AS (
+    SELECT datname, username, queryid, array_agg(n ORDER BY i) AS resp
+    FROM (
+        SELECT datname, username, queryid, r.i, sum(r.n::bigint)::bigint AS n
+        FROM b, unnest(b.resp_calls) WITH ORDINALITY AS r(n, i)
+        GROUP BY datname, username, queryid, r.i
+    ) per_range
+    GROUP BY datname, username, queryid
+)
+SELECT b.datname, b.username, b.queryid,
+       max(b.bucket_start_time),
+       sum(b.calls)::bigint,
+       sum(b.total_exec_time)::float8,
+       sum(b.rows)::bigint,
+       sum(b.shared_blks_hit)::bigint,
+       sum(b.shared_blks_read)::bigint,
+       coalesce(resp.resp, '{}')
+FROM b
+LEFT JOIN resp USING (datname, username, queryid)
+GROUP BY b.datname, b.username, b.queryid, resp.resp`
 
 // CompletedBuckets runs completedBucketsSQL; see Source for the contract.
 func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error) {
@@ -63,7 +87,7 @@ func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]Quer
 	for rows.Next() {
 		var q QueryStat
 		if err := rows.Scan(&q.Datname, &q.Username, &q.QueryID, &q.LastBucket,
-			&q.Calls, &q.ExecTimeMillis, &q.Rows, &q.SharedBlksHit, &q.SharedBlksRead); err != nil {
+			&q.Calls, &q.ExecTimeMillis, &q.Rows, &q.SharedBlksHit, &q.SharedBlksRead, &q.Resp); err != nil {
 			return nil, err
 		}
 		stats = append(stats, q)
@@ -91,4 +115,46 @@ func (s PGSource) BucketConfig(ctx context.Context) (BucketConfig, error) {
 	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.Now)
 	cfg.Duration = time.Duration(seconds) * time.Second
 	return cfg, err
+}
+
+// HistogramBounds parses pg_stat_monitor's range() function, which
+// describes each histogram range as text in milliseconds, e.g.
+// "{{0.000 - 1.000}", " (1.000 - 2.778}", ..., " (100000.000 - ...}}".
+// Ranges include their upper bound, as Prometheus "le" buckets do.
+func (s PGSource) HistogramBounds(ctx context.Context) ([]float64, error) {
+	var ranges []string
+	if err := s.Pool.QueryRow(ctx, `SELECT range()`).Scan(&ranges); err != nil {
+		return nil, err
+	}
+	return parseHistogramRanges(ranges)
+}
+
+// rangeUpper matches the upper end of one range() element: a number, or
+// "..." for the open-ended last range.
+var rangeUpper = regexp.MustCompile(`-\s*([0-9.]+|\.\.\.)\s*\}+\s*$`)
+
+func parseHistogramRanges(ranges []string) ([]float64, error) {
+	bounds := make([]float64, len(ranges))
+	for i, r := range ranges {
+		m := rangeUpper.FindStringSubmatch(r)
+		if m == nil {
+			return nil, fmt.Errorf("cannot parse histogram range %q", r)
+		}
+		if m[1] == "..." {
+			if i != len(ranges)-1 {
+				return nil, fmt.Errorf("open-ended histogram range %q is not the last", r)
+			}
+			bounds[i] = math.Inf(1)
+			continue
+		}
+		ms, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			return nil, fmt.Errorf("histogram range %q: %w", r, err)
+		}
+		if i > 0 && ms/1000 <= bounds[i-1] {
+			return nil, fmt.Errorf("histogram ranges are not increasing at %q", r)
+		}
+		bounds[i] = ms / 1000
+	}
+	return bounds, nil
 }

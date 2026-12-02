@@ -78,3 +78,19 @@ func TestTotalsTop(t *testing.T) {
 		}
 	}
 }
+
+func TestTotalsResp(t *testing.T) {
+	tt := newTotals()
+	k := queryKey{queryID: 1}
+	tt.add([]QueryStat{{QueryID: 1, LastBucket: at(1), Resp: []int64{1, 2, 3}}})
+	tt.add([]QueryStat{{QueryID: 1, LastBucket: at(2), Resp: []int64{1, 0, 1}}})
+	tt.add([]QueryStat{{QueryID: 1, LastBucket: at(3)}}) // no histogram: unchanged
+	if got := tt.byQuery[k].Resp; !slices.Equal(got, []int64{2, 2, 4}) {
+		t.Errorf("Resp = %v, want [2 2 4]", got)
+	}
+	// Different number of ranges: the old counts cannot be added to.
+	tt.add([]QueryStat{{QueryID: 1, LastBucket: at(4), Resp: []int64{5, 5}}})
+	if got := tt.byQuery[k].Resp; !slices.Equal(got, []int64{5, 5}) {
+		t.Errorf("Resp after a settings change = %v, want [5 5]", got)
+	}
+}
