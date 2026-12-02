@@ -151,3 +151,47 @@ jobs:
           # report pg_up 0, which proves the network-bind plug works.
           sudo snap set pgsm-exporter dsn=postgres://nobody@127.0.0.1:1/postgres
           curl -sf --retry 10 --retry-all-errors --retry-delay 1 localhost:9188/metrics | grep '^pg_up 0'
+
+  # The Helm chart: lint, schema-validate every template, check the
+  # chart's copy of the alert rules, then install it on a kind cluster
+  # against a real pg_stat_monitor and scrape it.
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Alert rules in the chart match docs/alerts.yml
+        run: diff docs/alerts.yml deploy/helm/pgsm-exporter/files/alerts.yml
+      - name: Lint and validate
+        run: |
+          chart=deploy/helm/pgsm-exporter
+          helm lint "$chart" -f "$chart/ci/full-values.yaml"
+          helm template t "$chart" -f "$chart/ci/full-values.yaml" > full.yaml
+          docker run --rm -v "$PWD":/w ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /w/full.yaml
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: pgsm
+      - name: Install on kind and scrape
+        run: |
+          docker build -t pgsm_exporter:ci .
+          docker build -t pgsm-exporter-it-postgres:latest docker/postgres
+          kind load docker-image pgsm_exporter:ci pgsm-exporter-it-postgres:latest --name pgsm
+          kubectl apply -f deploy/helm/pgsm-exporter/ci/postgres.yaml
+          kubectl wait --for=condition=Ready pod/pg --timeout=180s
+          helm install pgsm deploy/helm/pgsm-exporter --wait --timeout 3m \
+            --set database.existingSecret=pgsm-dsn \
+            --set image.repository=pgsm_exporter --set image.tag=ci --set image.pullPolicy=Never \
+            --set modules.activity=true --set modules.waitSampling=true
+          kubectl port-forward svc/pgsm-pgsm-exporter 9188:9188 &
+          sleep 5
+          curl -s localhost:9188/metrics > metrics.txt
+          grep -E '^(pg_up|pg_stat_monitor_installed|pgsm_exporter_module_available)' metrics.txt
+          grep -q '^pg_up 1' metrics.txt
+          grep -q '^pg_stat_monitor_installed 1' metrics.txt
+          grep -q '^pgsm_exporter_module_available{module="wait_sampling"} 1' metrics.txt
+

@@ -1,0 +1,23 @@
+# CI only: PostgreSQL with pg_stat_monitor and pg_wait_sampling, from the
+# docker/postgres image loaded into kind, and the exporter's DSN.
+apiVersion: v1
+kind: Pod
+metadata: {name: pg, labels: {app: pg}}
+spec:
+  containers:
+    - name: postgres
+      image: pgsm-exporter-it-postgres:latest
+      imagePullPolicy: Never
+      args: ["postgres", "-c", "shared_preload_libraries=pg_stat_monitor,pg_wait_sampling"]
+      env: [{name: POSTGRES_PASSWORD, value: postgres}]
+      ports: [{containerPort: 5432}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pg}
+spec: {selector: {app: pg}, ports: [{port: 5432}]}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: pgsm-dsn}
+stringData: {dsn: "postgres://pgsm_exporter:pgsm_exporter@pg:5432/postgres?sslmode=disable"}

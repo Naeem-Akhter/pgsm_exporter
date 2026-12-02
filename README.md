@@ -111,6 +111,18 @@ sudo snap logs pgsm-exporter
 `sudo snap unset pgsm-exporter dsn` stops and disables it again. Snap
 options are readable only by root.
 
+## Kubernetes
+
+A Helm chart is in [`deploy/helm/pgsm-exporter`](deploy/helm/pgsm-exporter),
+with a ServiceMonitor and the alert rules as a PrometheusRule. See the
+[Kubernetes guide](https://naeem-akhter.github.io/pgsm_exporter/kubernetes/)
+for CloudNativePG and the Percona Operator.
+
+```bash
+kubectl create secret generic pgsm-dsn --from-literal=dsn='postgres://pgsm_exporter:<password>@my-db:5432/postgres'
+helm install pgsm deploy/helm/pgsm-exporter --set database.existingSecret=pgsm-dsn --set serviceMonitor.enabled=true
+```
+
 ## Running the exporter
 
 ```bash
@@ -523,6 +535,7 @@ docker/postgres/         PostgreSQL + pg_stat_monitor image (built from source)
 docker/grafana/          provisioned datasource and dashboard
 docker/prometheus/       scrape config
 docker/workload/         pgbench scripts for the demo
+deploy/helm/             Helm chart (files/alerts.yml must match docs/alerts.yml; CI checks)
 packaging/               systemd unit, config file and install scripts for .deb/.rpm
 snap/                    snapcraft.yaml, configure hook and service wrapper
 ```

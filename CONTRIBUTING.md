@@ -50,6 +50,8 @@ mkdocs build --strict                    # docs site (pip install mkdocs-materia
 ## Pull requests
 
 - One feature or fix per PR, with tests.
+- Changed `docs/alerts.yml`? Copy it to
+  `deploy/helm/pgsm-exporter/files/alerts.yml` (CI checks they match).
 - Update `README.md` and the docs site (`docs/`) for any new metric or flag,
   and `CHANGELOG.md` under "Unreleased".
 - Commit messages: a short imperative subject ("Add ..."), then why.

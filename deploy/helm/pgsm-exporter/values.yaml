@@ -1,0 +1,80 @@
+# Image; the tag defaults to the chart's appVersion.
+image:
+  repository: ghcr.io/naeem-akhter/pgsm_exporter
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# PostgreSQL connection. pg_stat_monitor's statistics are per server, so
+# point this at one instance (for CloudNativePG, the <cluster>-rw
+# service is the primary). Prefer existingSecret: a Secret with the DSN
+# under dsnKey, e.g. postgres://pgsm_exporter:<password>@db:5432/postgres.
+database:
+  existingSecret: ""
+  dsnKey: dsn
+  # Used only when existingSecret is empty; the chart then creates a
+  # Secret. Keep real credentials out of values files in Git.
+  dsn: ""
+
+# Exporter flags (see the configuration docs).
+config:
+  topN: 50
+  histogramTopN: 20
+  errorsTopN: 20
+  rankHalfLife: 15m
+  scrapeTimeout: 5s
+  # e.g. "application_name,comment.route"; empty disables workload metrics.
+  groupBy: ""
+  queryAPI: true
+
+# Optional modules (--collector.<name>).
+modules:
+  activity: false
+  waitSampling: false
+
+# Any other flags, appended as given.
+extraArgs: []
+
+# TLS and basic auth: the name of a Secret holding web.yml (and the
+# certificate files it refers to), mounted at /etc/pgsm-exporter/web.
+# Probes switch to HTTPS when set.
+webConfigSecret: ""
+
+replicaCount: 1
+
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 128Mi}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+service:
+  type: ClusterIP
+  port: 9188
+  annotations: {}
+
+# Prometheus Operator resources.
+serviceMonitor:
+  enabled: false
+  interval: 30s        # shorter than pgsm_bucket_time (60s by default)
+  scrapeTimeout: 10s
+  labels: {}           # e.g. release: kube-prometheus-stack
+
+prometheusRule:
+  enabled: false
+  labels: {}
