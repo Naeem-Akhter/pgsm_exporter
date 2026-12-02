@@ -1,0 +1,10 @@
+# Image built by goreleaser (dockers_v2) from binaries it has already
+# compiled; the plain Dockerfile builds from source instead. goreleaser puts
+# each binary at <os>/<arch>/pgsm_exporter in the build context, and buildx
+# sets TARGETPLATFORM (e.g. linux/arm64) for each platform it builds.
+FROM gcr.io/distroless/static-debian13:nonroot
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/pgsm_exporter /pgsm_exporter
+USER nonroot:nonroot
+EXPOSE 9188
+ENTRYPOINT ["/pgsm_exporter"]

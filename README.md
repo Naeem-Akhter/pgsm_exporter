@@ -56,6 +56,26 @@ sudo systemctl enable --now pgsm-exporter
 The packages are not signed yet, so recent Fedora releases need
 `--nosignature` (or `dnf install --nogpgcheck`).
 
+### Verifying releases
+
+Release files and images are signed with [cosign](https://docs.sigstore.dev/)
+keyless signing: the signature is tied to this repository's release
+workflow, not to a key. Each tarball also has an SPDX SBOM
+(`*.tar.gz.sbom.json`), and the image carries an SBOM attestation.
+
+```bash
+# The image
+cosign verify ghcr.io/naeem-akhter/pgsm_exporter:<version> \
+  --certificate-identity-regexp '^https://github.com/Naeem-Akhter/pgsm_exporter/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# Downloaded files: verify the checksum list, then the files against it
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/Naeem-Akhter/pgsm_exporter/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+```
+
 ### Snap
 
 The snap is not in the Snap Store yet. To build it and install it locally
@@ -87,12 +107,13 @@ go build -o bin/pgsm_exporter ./cmd/pgsm_exporter
 PGSM_EXPORTER_DSN='postgres://pgsm_exporter:secret@db:5432/postgres' ./bin/pgsm_exporter
 ```
 
-or with Docker:
+or with the container image (amd64 and arm64, from v0.2.0):
 
 ```bash
-docker build -t pgsm_exporter .
-docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' pgsm_exporter
+docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' ghcr.io/naeem-akhter/pgsm_exporter:latest
 ```
+
+To build the image from source instead: `docker build -t pgsm_exporter .`
 
 | Flag | Environment variable | Default | Meaning |
 |---|---|---|---|
@@ -228,11 +249,12 @@ To build the release artifacts locally (into `dist/`):
 goreleaser release --snapshot --clean
 ```
 
-To release, push a version tag. The release workflow builds everything and
-creates a draft GitHub release to review and publish:
+To release, push a version tag. The release workflow builds everything,
+pushes the multi-arch image to GHCR, signs the image and `checksums.txt`
+with cosign, and creates a draft GitHub release to review and publish:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 Unit tests use a fake data source. Integration tests use
@@ -242,7 +264,8 @@ call is counted exactly once across incremental reads.
 
 CI (GitHub Actions) runs golangci-lint, `go vet`, unit and integration tests,
 builds the binary, builds and smoke-tests the Docker image, builds the
-release packages without publishing them, and builds the snap and checks
+release packages and the multi-arch release image without publishing
+them, smoke-tests that image, and builds the snap and checks
 that its service starts under strict confinement.
 
 ## Roadmap
