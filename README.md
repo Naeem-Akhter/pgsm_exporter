@@ -98,10 +98,57 @@ docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' pgsm_exporter
 |---|---|---|---|
 | `--pg.dsn` | `PGSM_EXPORTER_DSN` | (required) | PostgreSQL connection string |
 | `--web.listen-address` | `PGSM_EXPORTER_LISTEN` | `:9188` | Address to serve `/metrics` on |
+| `--web.config.file` | `PGSM_EXPORTER_WEB_CONFIG` | (none) | TLS and basic auth settings; see [TLS and authentication](#tls-and-authentication) |
 | `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
+
+Besides `/metrics`, the exporter serves a landing page on `/` and
+`/-/healthy`, which answers `OK` while the process runs (use it for
+liveness probes; `pg_up` reports the database).
+
+### TLS and authentication
+
+`/metrics` is plain HTTP without authentication by default. To add TLS,
+basic auth or both, pass a web configuration file in the standard
+[Prometheus exporter-toolkit format](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md):
+
+```yaml
+# /etc/pgsm-exporter/web.yml
+tls_server_config:
+  cert_file: /etc/pgsm-exporter/tls.crt
+  key_file: /etc/pgsm-exporter/tls.key
+basic_auth_users:
+  # bcrypt hash, e.g. from: htpasswd -nBC 12 "" | tr -d ':\n'
+  prometheus: $2y$12$...
+```
+
+```bash
+pgsm_exporter --web.config.file=/etc/pgsm-exporter/web.yml
+```
+
+The file is checked at startup and reread on each new connection, so
+certificates can be renewed without a restart. Authentication covers
+every path, including `/-/healthy`. The matching Prometheus job:
+
+```yaml
+- job_name: pgsm
+  scheme: https
+  tls_config:
+    ca_file: /etc/prometheus/pgsm-ca.crt
+  basic_auth:
+    username: prometheus
+    password_file: /etc/prometheus/pgsm-password
+  static_configs:
+    - targets: ["db1:9188"]
+```
+
+With the packages, set `PGSM_EXPORTER_WEB_CONFIG` in
+`/etc/default/pgsm-exporter`; the files must be readable by the
+`pgsm-exporter` user. With the snap, put the files in
+`/var/snap/pgsm-exporter/common/` and pass
+`args='--web.config.file=/var/snap/pgsm-exporter/common/web.yml'`.
 
 ### Database setup
 

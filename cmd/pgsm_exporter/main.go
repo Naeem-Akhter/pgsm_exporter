@@ -20,6 +20,7 @@ import (
 	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/common/version"
+	"github.com/prometheus/exporter-toolkit/web"
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 )
@@ -42,6 +43,8 @@ func main() {
 		"PostgreSQL connection string (env PGSM_EXPORTER_DSN)")
 	listen := flag.String("web.listen-address", envOr("PGSM_EXPORTER_LISTEN", ":9188"),
 		"Address to serve /metrics on (env PGSM_EXPORTER_LISTEN)")
+	webConfig := flag.String("web.config.file", os.Getenv("PGSM_EXPORTER_WEB_CONFIG"),
+		"Path to a web configuration file for TLS and basic auth; see the Prometheus exporter-toolkit docs (env PGSM_EXPORTER_WEB_CONFIG)")
 	timeout := flag.Duration("scrape.timeout", 5*time.Second,
 		"Maximum time one scrape may spend querying PostgreSQL")
 	topN := flag.Int("pgsm.top-n", 50,
@@ -62,6 +65,14 @@ func main() {
 	if *dsn == "" {
 		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN")
 		os.Exit(1)
+	}
+
+	// Fail at startup on a broken web config, instead of on every request.
+	if *webConfig != "" {
+		if err := web.Validate(*webConfig); err != nil {
+			logger.Error("invalid web config file", "file", *webConfig, "err", err)
+			os.Exit(1)
+		}
 	}
 
 	// pgxpool.New only parses the DSN; it connects lazily. So the exporter
@@ -90,7 +101,38 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-	srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	// Liveness of the exporter process only. Whether PostgreSQL is
+	// reachable is pg_up's job, so a database outage does not get the
+	// exporter restarted.
+	mux.HandleFunc("/-/healthy", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("OK\n"))
+	})
+	landing, err := web.NewLandingPage(web.LandingConfig{
+		Name:        program,
+		Description: "Prometheus exporter for PostgreSQL pg_stat_monitor query statistics",
+		Version:     version.Info(),
+		Links: []web.LandingLinks{
+			{Address: "metrics", Text: "Metrics"},
+			{Address: "-/healthy", Text: "Health"},
+		},
+	})
+	if err != nil {
+		logger.Error("cannot build landing page", "err", err)
+		os.Exit(1)
+	}
+	mux.Handle("/", landing) // also answers 404 for unknown paths
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+
+	// exporter-toolkit adds TLS and basic auth from --web.config.file
+	// (plain HTTP when it is empty), and rereads that file on each new
+	// connection, so certificates can be rotated without a restart.
+	listenAddrs := []string{*listen}
+	systemdSocket := false
+	webFlags := &web.FlagConfig{
+		WebListenAddresses: &listenAddrs,
+		WebSystemdSocket:   &systemdSocket,
+		WebConfigFile:      webConfig,
+	}
 
 	// ctx is cancelled when we receive Ctrl-C or SIGTERM (docker stop).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -98,8 +140,8 @@ func main() {
 
 	// Serve in a goroutine so main can wait for a shutdown signal.
 	go func() {
-		logger.Info("listening", "addr", *listen)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		// web.ListenAndServe logs the address and whether TLS is on.
+		if err := web.ListenAndServe(srv, webFlags, logger); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP server failed", "err", err)
 			stop()
 		}
