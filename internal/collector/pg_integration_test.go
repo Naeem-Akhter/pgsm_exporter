@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -357,6 +358,22 @@ func TestIntegration(t *testing.T) {
 			}
 			return false
 		})
+	})
+
+	t.Run("query info", func(t *testing.T) {
+		runWorkload(t, super, 1)
+		id := workloadQueryID(t, super)
+		info, found, err := src.QueryInfo(ctx, id)
+		if err != nil || !found {
+			t.Fatalf("QueryInfo(%d) = found %v, %v; want found", id, found, err)
+		}
+		if info.Query != workloadSQL || info.Command != "SELECT" ||
+			!slices.Contains(info.Databases, "postgres") || !slices.Contains(info.Users, "postgres") {
+			t.Errorf("QueryInfo = %+v", info)
+		}
+		if _, found, err := src.QueryInfo(ctx, 12345); err != nil || found {
+			t.Errorf("unknown queryid: found %v, %v; want not found, nil", found, err)
+		}
 	})
 
 	t.Run("collector end to end", func(t *testing.T) {

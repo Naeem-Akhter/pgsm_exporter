@@ -129,6 +129,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
+| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
@@ -334,11 +335,45 @@ server. The `PgStatMonitorPlanChangeSlower` alert in
 [docs/alerts.yml](docs/alerts.yml) fires when a plan change comes with a
 latency regression.
 
-To see the SQL behind a `queryid`:
+To see the SQL behind a `queryid`, use the [query API](#query-api), or:
 
 ```sql
 SELECT query FROM pg_stat_monitor WHERE queryid = <queryid> LIMIT 1;
 ```
+
+### Query API
+
+Labels carry only the `queryid`, never SQL text. The exporter serves the
+text next to the metrics instead, as JSON:
+
+```bash
+curl -s localhost:9188/api/v1/queries?limit=5        # tracked queries, most load first
+curl -s localhost:9188/api/v1/queries/-5191732810777595558
+```
+
+```json
+{"queryid":"-5191732810777595558",
+ "query":"SELECT pg_sleep(0.2) /*route='%2Fcheckout',controller='orders'*/",
+ "command":"SELECT","relations":[],"plan":"Result",
+ "databases":["postgres"],"users":["postgres"],"applications":["pgbench"],
+ "last_seen":"2026-12-02T09:52:00Z","cached":false}
+```
+
+`queryid` is a JSON string because queryids are 64-bit and JavaScript
+numbers are exact only up to 2^53. pg_stat_monitor keeps a query only
+for `pgsm_max_buckets` × `pgsm_bucket_time`; the exporter remembers the
+last 1000 lookups, so a query looked up before still answers
+(`"cached": true`) after pg_stat_monitor drops it or while PostgreSQL is
+down. Unknown queryids return 404.
+
+The demo dashboard links every per-query panel to this API ("Show SQL"
+when you click a series). Set the dashboard's `exporter_url` variable to
+where your browser reaches the exporter.
+
+Query text and plans can contain literal values from the application
+(unless `pg_stat_monitor.pgsm_normalized_query` is on), so the API is
+protected by the same TLS and basic auth as `/metrics`
+(`--web.config.file`). Turn it off with `--web.query-api=false`.
 
 ## Design notes
 

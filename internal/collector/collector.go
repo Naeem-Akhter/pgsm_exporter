@@ -382,3 +382,30 @@ func boolValue(b bool) float64 {
 	}
 	return 0
 }
+
+// TrackedQuery summarizes one tracked query for the JSON API.
+type TrackedQuery struct {
+	Datname, Username string
+	QueryID           int64
+	Calls             int64
+	ExecTimeSeconds   float64
+	PlanChanges       int64
+}
+
+// TopQueries returns the n tracked queries with the most execution time,
+// the same ranking as the exported metrics.
+func (c *Collector) TopQueries(n int) []TrackedQuery {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	top := c.totals.top(n)
+	out := make([]TrackedQuery, 0, len(top))
+	for _, q := range top {
+		t := TrackedQuery{Datname: q.Datname, Username: q.Username, QueryID: q.QueryID,
+			Calls: q.Calls, ExecTimeSeconds: q.ExecTimeMillis / 1000}
+		if p, ok := c.totals.byPlan[queryKey{q.Datname, q.Username, q.QueryID}]; ok {
+			t.PlanChanges = p.changes
+		}
+		out = append(out, t)
+	}
+	return out
+}

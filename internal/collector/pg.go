@@ -2,12 +2,14 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -273,4 +275,50 @@ func (s PGSource) CompletedWorkload(ctx context.Context, after, upTo time.Time) 
 		stats = append(stats, w)
 	}
 	return stats, rows.Err()
+}
+
+// QueryInfo describes one queryid as pg_stat_monitor currently retains
+// it: the text and plan of its newest execution, and who ran it.
+type QueryInfo struct {
+	QueryID      int64
+	Query        string // as pg_stat_monitor stores it; see pgsm_normalized_query
+	Command      string // SELECT, INSERT, ...
+	Relations    []string
+	Plan         string // newest captured plan; "" without pgsm_enable_query_plan
+	Databases    []string
+	Users        []string
+	Applications []string
+	LastSeen     time.Time // start of the newest bucket that has the query
+}
+
+// queryInfoSQL reads one queryid from every retained bucket, done or
+// not, so a query that is running right now can be looked up too.
+const queryInfoSQL = `
+WITH r AS (
+    SELECT * FROM pg_stat_monitor WHERE queryid = $1
+),
+newest AS (
+    SELECT * FROM r ORDER BY bucket_start_time DESC LIMIT 1
+)
+SELECT newest.query,
+       coalesce(newest.cmd_type_text, ''),
+       coalesce(newest.relations, '{}'),
+       coalesce((SELECT query_plan FROM r
+                 WHERE query_plan <> '' ORDER BY bucket_start_time DESC LIMIT 1), ''),
+       (SELECT array_agg(DISTINCT coalesce(datname, '') ORDER BY coalesce(datname, '')) FROM r),
+       (SELECT array_agg(DISTINCT coalesce(username, '') ORDER BY coalesce(username, '')) FROM r),
+       (SELECT array_agg(DISTINCT coalesce(application_name, '') ORDER BY coalesce(application_name, '')) FROM r),
+       newest.bucket_start_time
+FROM newest`
+
+// QueryInfo runs queryInfoSQL. found is false when pg_stat_monitor no
+// longer (or never) retained the query.
+func (s PGSource) QueryInfo(ctx context.Context, queryID int64) (info QueryInfo, found bool, err error) {
+	info.QueryID = queryID
+	err = s.Pool.QueryRow(ctx, queryInfoSQL, queryID).Scan(&info.Query, &info.Command, &info.Relations,
+		&info.Plan, &info.Databases, &info.Users, &info.Applications, &info.LastSeen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return info, false, nil
+	}
+	return info, err == nil, err
 }
