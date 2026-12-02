@@ -1,103 +1,82 @@
-# Prometheus alerting rules for pgsm_exporter. Load them with
-#   rule_files: [alerts.yml]
-# and tune the thresholds and "for" durations to your workload.
+# Generated from mixin/ by `make -C mixin`; do not edit.
 groups:
-  - name: pgsm_exporter
-    rules:
-      - alert: PgsmExporterPostgresDown
-        expr: pg_up == 0
-        for: 2m
-        labels:
-          severity: critical
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgsmexporterpostgresdown
-          summary: pgsm_exporter cannot reach PostgreSQL on {{ $labels.instance }}
-
-      - alert: PgStatMonitorNotInstalled
-        expr: pg_stat_monitor_installed == 0
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitornotinstalled
-          summary: pg_stat_monitor is not installed in the database pgsm_exporter connects to on {{ $labels.instance }}
-
-      # pg_stat_monitor overwrote buckets before the exporter read them, so
-      # the query counters undercount for that period.
-      - alert: PgStatMonitorMissedBuckets
-        expr: increase(pgsm_exporter_missed_buckets_total[30m]) > 0
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitormissedbuckets
-          summary: pgsm_exporter missed {{ $value | humanize }} pg_stat_monitor buckets on {{ $labels.instance }}
-          description: >-
-            Statistics from those buckets are lost. The exporter was down or could
-            not reach PostgreSQL for longer than pgsm_max_buckets x pgsm_bucket_time.
-
-      # The 99th percentile of a query is more than 3x its own value a day
-      # earlier, and the query runs often enough for that to mean something.
-      - alert: PgStatMonitorQueryLatencyRegression
-        expr: |
-          (
-            histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[15m])))
-            > 3 *
-            histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[15m] offset 1d)))
-          )
-          and on (instance, datname, username, queryid)
-            sum by (instance, datname, username, queryid) (rate(pg_stat_monitor_query_calls_total[15m])) > 0.1
-        for: 15m
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorquerylatencyregression
-          summary: p99 latency of query {{ $labels.queryid }} in {{ $labels.datname }} is 3x higher than a day ago
-          description: Now {{ $value | humanizeDuration }}. Look up the SQL with SELECT query FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}.
-
-      # A query got a new plan and its p99 at least doubled compared with
-      # an hour earlier. Needs pg_stat_monitor.pgsm_enable_query_plan = on.
-      - alert: PgStatMonitorPlanChangeSlower
-        expr: |
-          (
-            histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[15m])))
-            > 2 *
-            histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[15m] offset 1h)))
-          )
-          and on (instance, datname, username, queryid)
-            increase(pg_stat_monitor_query_plan_changes_total[1h]) > 0
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorplanchangeslower
-          summary: Query {{ $labels.queryid }} in {{ $labels.datname }} changed plan and its p99 latency doubled
-          description: Now {{ $value | humanizeDuration }}. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}.
-
-      - alert: PgStatMonitorErrorRate
-        expr: sum by (instance, sqlcode) (rate(pg_stat_monitor_errors_total[5m])) > 1
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorerrorrate
-          summary: More than 1 failed statement per second with SQLSTATE {{ $labels.sqlcode }} on {{ $labels.instance }}
-
-      # Deadlocks (40P01) are worth hearing about even at a low rate.
-      - alert: PgStatMonitorDeadlocks
-        expr: sum by (instance) (increase(pg_stat_monitor_errors_total{sqlcode="40P01"}[15m])) > 0
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitordeadlocks
-          summary: Deadlocks on {{ $labels.instance }}
-
-      # Needs --collector.activity. A session has waited for a lock for
-      # over a minute; blocking_state="idle in transaction" means an
-      # application left a transaction open.
-      - alert: PgLocksBlockedTooLong
-        expr: max by (instance, datname, blocking_queryid, blocking_state) (pg_locks_blocked_max_wait_seconds) > 60
-        for: 2m
-        labels:
-          severity: warning
-        annotations:
-          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pglocksblockedtoolong
-          summary: Sessions in {{ $labels.datname }} have waited {{ $value | humanizeDuration }} for a lock held by query {{ $labels.blocking_queryid }} ({{ $labels.blocking_state }})
+- name: "pgsm_exporter"
+  rules:
+  - alert: "PgsmExporterPostgresDown"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgsmexporterpostgresdown"
+      summary: "pgsm_exporter cannot reach PostgreSQL on {{ $labels.instance }}"
+    expr: "pg_up{} == 0"
+    for: "2m"
+    labels:
+      severity: "critical"
+  - alert: "PgStatMonitorNotInstalled"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitornotinstalled"
+      summary: "pg_stat_monitor is not installed in the database pgsm_exporter connects to on {{ $labels.instance }}"
+    expr: "pg_stat_monitor_installed{} == 0"
+    for: "5m"
+    labels:
+      severity: "warning"
+  - alert: "PgStatMonitorMissedBuckets"
+    annotations:
+      description: "Statistics from those buckets are lost. The exporter was down or could not reach PostgreSQL for longer than pgsm_max_buckets x pgsm_bucket_time."
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitormissedbuckets"
+      summary: "pgsm_exporter missed {{ $value | humanize }} pg_stat_monitor buckets on {{ $labels.instance }}"
+    expr: "increase(pgsm_exporter_missed_buckets_total{}[30m]) > 0"
+    labels:
+      severity: "warning"
+  - alert: "PgStatMonitorQueryLatencyRegression"
+    annotations:
+      description: "Now {{ $value | humanizeDuration }}. See the SQL at /api/v1/queries/{{ $labels.queryid }} on the exporter."
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorquerylatencyregression"
+      summary: "p99 latency of query {{ $labels.queryid }} in {{ $labels.datname }} is 3x higher than a day ago"
+    expr: |
+      (
+        histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[15m])))
+        > 3 *
+        histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[15m] offset 1d)))
+      )
+      and on (instance, datname, username, queryid)
+        sum by (instance, datname, username, queryid) (rate(pg_stat_monitor_query_calls_total{}[15m])) > 0.10000000000000001
+    for: "15m"
+    labels:
+      severity: "warning"
+  - alert: "PgStatMonitorPlanChangeSlower"
+    annotations:
+      description: "Now {{ $value | humanizeDuration }}. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = {{ $labels.queryid }}."
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorplanchangeslower"
+      summary: "Query {{ $labels.queryid }} in {{ $labels.datname }} changed plan and its p99 latency rose 2x"
+    expr: |
+      (
+        histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[15m])))
+        > 2 *
+        histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[15m] offset 1h)))
+      )
+      and on (instance, datname, username, queryid)
+        increase(pg_stat_monitor_query_plan_changes_total{}[1h]) > 0
+    labels:
+      severity: "warning"
+  - alert: "PgStatMonitorErrorRate"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorerrorrate"
+      summary: "More than 1 failed statement per second with SQLSTATE {{ $labels.sqlcode }} on {{ $labels.instance }}"
+    expr: "sum by (instance, sqlcode) (rate(pg_stat_monitor_errors_total{}[5m])) > 1"
+    for: "10m"
+    labels:
+      severity: "warning"
+  - alert: "PgStatMonitorDeadlocks"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitordeadlocks"
+      summary: "Deadlocks on {{ $labels.instance }}"
+    expr: "sum by (instance) (increase(pg_stat_monitor_errors_total{sqlcode=\"40P01\"}[15m])) > 0"
+    labels:
+      severity: "warning"
+  - alert: "PgLocksBlockedTooLong"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pglocksblockedtoolong"
+      summary: "Sessions in {{ $labels.datname }} have waited {{ $value | humanizeDuration }} for a lock held by query {{ $labels.blocking_queryid }} ({{ $labels.blocking_state }})"
+    expr: "max by (instance, datname, blocking_queryid, blocking_state) (pg_locks_blocked_max_wait_seconds{}) > 60"
+    for: "2m"
+    labels:
+      severity: "warning"

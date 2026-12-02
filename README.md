@@ -493,9 +493,12 @@ the counter says data could be missing, not how much. Alert on it:
     summary: pg_stat_monitor overwrote buckets before pgsm_exporter read them
 ```
 
-This rule and others (latency regression, error rate, deadlocks,
-PostgreSQL unreachable) are in [`docs/alerts.yml`](docs/alerts.yml), with
-`promtool` unit tests in `docs/alerts_test.yml`.
+This rule and others (latency regression, plan change, error rate,
+deadlocks, lock waits, PostgreSQL unreachable) are in
+[`docs/alerts.yml`](docs/alerts.yml), recording rules in
+[`docs/rules.yml`](docs/rules.yml), both generated from the
+[monitoring mixin](mixin/) and tested with `promtool`. Running PMM? See
+[running next to PMM](https://naeem-akhter.github.io/pgsm_exporter/pmm/).
 
 Raise `pgsm_max_buckets` (it costs shared memory) if the exporter may be
 away longer than the window, for example during upgrades.
@@ -532,7 +535,8 @@ internal/api/            JSON query API (/api/v1/queries)
 internal/module/         optional modules (--collector.<name>) and their framework
 internal/testpg/         PostgreSQL test container for integration tests
 docker/postgres/         PostgreSQL + pg_stat_monitor image (built from source)
-docker/grafana/          provisioned datasource and dashboard
+mixin/                   monitoring mixin: source of docs/alerts.yml, docs/rules.yml and the dashboard
+docker/grafana/          provisioned datasource and dashboard (generated)
 docker/prometheus/       scrape config
 docker/workload/         pgbench scripts for the demo
 deploy/helm/             Helm chart (files/alerts.yml must match docs/alerts.yml; CI checks)

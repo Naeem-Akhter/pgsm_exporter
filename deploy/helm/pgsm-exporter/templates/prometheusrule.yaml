@@ -9,8 +9,9 @@ metadata:
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
-  {{- /* files/alerts.yml is a copy of docs/alerts.yml; CI checks they match. */}}
-  {{- $rules := .Files.Get "files/alerts.yml" | fromYaml }}
+  {{- /* Copies of docs/alerts.yml and docs/rules.yml, generated from mixin/. */}}
+  {{- $alerts := .Files.Get "files/alerts.yml" | fromYaml }}
+  {{- $rules := .Files.Get "files/rules.yml" | fromYaml }}
   groups:
-    {{- toYaml $rules.groups | nindent 4 }}
+    {{- toYaml (concat $rules.groups $alerts.groups) | nindent 4 }}
 {{- end }}

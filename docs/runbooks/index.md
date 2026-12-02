@@ -1,7 +1,8 @@
 # Alerts and runbooks
 
-The rules are in [`alerts.yml`](../alerts.yml) (load it with
-`rule_files: [alerts.yml]`), with `promtool` unit tests in
+The rules are in [`alerts.yml`](../alerts.yml), with recording rules in
+[`rules.yml`](../rules.yml) (load both with `rule_files`), generated from
+the [monitoring mixin](../mixin.md) and unit-tested with `promtool` in
 `docs/alerts_test.yml`. Each alert's `runbook_url` points to its section
 here. Tune thresholds and `for` durations to your workload.
 
