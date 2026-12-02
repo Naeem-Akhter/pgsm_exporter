@@ -58,6 +58,8 @@ func main() {
 		"Comma-separated workload dimensions: application_name and/or comment.<key> for sqlcommenter keys, e.g. \"application_name,comment.route\" (env PGSM_EXPORTER_GROUP_BY; empty disables the workload metrics)")
 	groupLimit := flag.Int("pgsm.group-by-limit", 100,
 		"Export at most this many workload groups; load from later groups is counted under the value __other__")
+	halfLife := flag.Duration("pgsm.rank-half-life", 15*time.Minute,
+		"Rank queries for the top-N cuts by recent execution time, which counts half as much after each half-life; 0 ranks by total time since tracking started")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
@@ -110,6 +112,7 @@ func main() {
 		HistogramTopN: *histTopN,
 		ErrorsTopN:    *errTopN,
 		IdleTimeout:   *idle,
+		RankHalfLife:  *halfLife,
 		ScrapeTimeout: *timeout,
 		GroupBy:       fields,
 		GroupLimit:    *groupLimit,

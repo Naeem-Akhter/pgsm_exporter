@@ -132,6 +132,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
+| `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -423,8 +424,7 @@ Raise `pgsm_max_buckets` (it costs shared memory) if the exporter may be
 away longer than the window, for example during upgrades.
 
 **Cardinality.** Each `(datname, username, queryid)` is one series per
-metric. Only the top `--pgsm.top-n` queries by total execution time are
-exported. A latency histogram adds about 24 series per query (one per
+metric. Only the top `--pgsm.top-n` queries are exported (see below). A latency histogram adds about 24 series per query (one per
 range, plus `_sum` and `_count`), so it is exported only for the top
 `--pgsm.histogram-top-n` of them. The SQL text is deliberately not a label. pg_stat_monitor also
 splits rows by client IP, application name, plan and top-level flag; the
@@ -435,15 +435,23 @@ without activity. Time is measured with the database's bucket timestamps,
 so clock skew between the exporter and the database does not matter.
 `pg_stat_monitor_tracked_queries` shows how many queries are held.
 
-**Ranking trade-off.** Top-N ranks by execution time accumulated since the
-exporter started tracking each query, so a new expensive query can take a
-while to overtake a long-running moderate one.
+<a id="which-queries-are-exported"></a>**Which queries are exported.** The top-N cuts rank queries by *recent*
+execution time: each query's time counts half as much after every
+`--pgsm.rank-half-life` (15 minutes by default, measured on bucket
+timestamps). A new expensive query reaches the dashboard within minutes
+instead of waiting to overtake hours of history from a moderate one.
+Queries already exported keep their place unless a challenger has 25%
+more recent load, so series do not flap when two queries are close.
+A query that leaves the top N keeps its totals in memory, so its counters
+continue, without a reset, if it comes back. `--pgsm.rank-half-life=0`
+ranks by total time since tracking started, as before v0.3.
 
 ## Development
 
 ```
 cmd/pgsm_exporter/       main: flags, HTTP server, graceful shutdown
 internal/collector/      prometheus.Collector, SQL, running totals
+internal/api/            JSON query API (/api/v1/queries)
 docker/postgres/         PostgreSQL + pg_stat_monitor image (built from source)
 docker/grafana/          provisioned datasource and dashboard
 docker/prometheus/       scrape config
