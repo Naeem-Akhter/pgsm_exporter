@@ -1,0 +1,16 @@
+# Weekly dependency updates, grouped so they arrive as a few PRs.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      go: {patterns: ["*"]}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: docker
+    directories: [/, /docker/postgres]
+    schedule: {interval: weekly}

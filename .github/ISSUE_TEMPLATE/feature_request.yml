@@ -1,0 +1,19 @@
+name: Feature request
+description: A metric, flag or integration you need
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: The question you want answered about your database.
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like?
+      description: Metric names, labels, flags. Mention the expected number of series.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you use today?

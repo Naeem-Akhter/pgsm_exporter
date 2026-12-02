@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Metric and flag names are part
+of the public interface.
+
+## Unreleased (v0.3.0)
+
+### Added
+- Plan-change detection: `pg_stat_monitor_query_plan_changes_total`,
+  `pg_stat_monitor_query_plans`, `pg_stat_monitor_query_plan_capture_enabled`
+  and the `PgStatMonitorPlanChangeSlower` alert.
+- Workload attribution by application name and sqlcommenter keys:
+  `--pgsm.group-by`, `--pgsm.group-by-limit` and the
+  `pg_stat_monitor_workload_*` metrics.
+- Query API: `/api/v1/queries` and `/api/v1/queries/{queryid}`
+  (`--web.query-api`), with "Show SQL" links in the dashboard.
+- Documentation site with one runbook per alert; every alert has a
+  `runbook_url`.
+- CONTRIBUTING, SECURITY, code of conduct, issue and PR templates,
+  Dependabot, govulncheck in CI.
+
+### Changed
+- The top-N cuts rank by recent load (`--pgsm.rank-half-life`, default
+  15m) with hysteresis, instead of total time since tracking started.
+  `--pgsm.rank-half-life=0` restores the old ranking.
+
+## v0.2.0 (2026-12-02)
+
+### Added
+- Multi-arch container image on GHCR, signed with cosign, with an SBOM.
+- TLS and basic auth through `--web.config.file`, landing page, `/-/healthy`.
+- Missed-bucket detection: `pgsm_exporter_missed_buckets_total`,
+  `pg_stat_monitor_bucket_duration_seconds`, `pg_stat_monitor_max_buckets`.
+- Per-query latency histograms from `resp_calls`
+  (`pg_stat_monitor_query_latency_seconds`, `--pgsm.histogram-top-n`).
+- Errors by SQLSTATE: `pg_stat_monitor_query_errors_total`,
+  `pg_stat_monitor_errors_total`, `--pgsm.errors-top-n`.
+- Grafana panels for latency, errors and missed buckets; alert rules in
+  `docs/alerts.yml` with promtool tests.
+
+## v0.1.0 (2026-12-02)
+
+### Added
+- First release: per-query counters from pg_stat_monitor buckets with
+  top-N cardinality control, idle eviction, deb/rpm packages, snap,
+  Docker demo stack.

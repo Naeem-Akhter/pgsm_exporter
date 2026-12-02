@@ -1,0 +1,46 @@
+site_name: pgsm_exporter
+site_description: Prometheus exporter for PostgreSQL pg_stat_monitor query statistics
+site_url: https://naeem-akhter.github.io/pgsm_exporter/
+repo_url: https://github.com/Naeem-Akhter/pgsm_exporter
+repo_name: Naeem-Akhter/pgsm_exporter
+edit_uri: edit/main/docs/
+copyright: Apache-2.0
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.superfences
+  - pymdownx.tabbed: {alternate_style: true}
+
+# Files in docs/ that are not pages (alert rules, screenshots) are
+# published as they are, so the rule file can be downloaded from the site.
+exclude_docs: |
+  alerts_test.yml
+
+nav:
+  - Overview: index.md
+  - Getting started: getting-started.md
+  - Configuration: configuration.md
+  - Metrics: metrics.md
+  - How it works: how-it-works.md
+  - Query API: query-api.md
+  - Alerts and runbooks: runbooks/index.md
+  - Compared with other tools: comparison.md
+  - Contributing: contributing.md

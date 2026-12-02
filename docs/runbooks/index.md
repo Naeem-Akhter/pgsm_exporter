@@ -1,0 +1,116 @@
+# Alerts and runbooks
+
+The rules are in [`alerts.yml`](../alerts.yml) (load it with
+`rule_files: [alerts.yml]`), with `promtool` unit tests in
+`docs/alerts_test.yml`. Each alert's `runbook_url` points to its section
+here. Tune thresholds and `for` durations to your workload.
+
+## PgsmExporterPostgresDown
+
+**Meaning.** `pg_up == 0` for 2 minutes: the exporter cannot connect.
+
+**Impact.** No new query statistics. After `pgsm_max_buckets ×
+pgsm_bucket_time` (10 minutes by default), pg_stat_monitor starts
+overwriting buckets that were never read; see
+[PgStatMonitorMissedBuckets](#pgstatmonitormissedbuckets).
+
+**Diagnose.** Check the exporter log (`journalctl -u pgsm-exporter`, or the
+container log) for the connection error. Typical causes: PostgreSQL down,
+`pg_hba.conf` rejecting the exporter's host, an expired password, or
+`max_connections` reached.
+
+**Fix.** Restore connectivity. The exporter reconnects on its own.
+
+## PgStatMonitorNotInstalled
+
+**Meaning.** The exporter reaches PostgreSQL, but `pg_stat_monitor` is not
+created in the database the DSN points to.
+
+**Diagnose.** `SELECT * FROM pg_extension WHERE extname = 'pg_stat_monitor';`
+in that database, and `SHOW shared_preload_libraries;`.
+
+**Fix.** Add `pg_stat_monitor` to `shared_preload_libraries` (restart
+needed) and run `CREATE EXTENSION pg_stat_monitor;` in the DSN's database.
+A restored or recreated database loses the extension.
+
+## PgStatMonitorMissedBuckets
+
+**Meaning.** pg_stat_monitor overwrote buckets before the exporter read
+them; their statistics are lost and counters undercount for that period.
+
+**Diagnose.** Look for exporter downtime, scrape errors
+(`pgsm_exporter_scrape_errors_total`), or a scrape interval longer than
+the retention window. Compare `pg_stat_monitor_bucket_duration_seconds ×
+pg_stat_monitor_max_buckets` with the outage.
+
+**Fix.** Keep the exporter up (systemd restarts it; in Kubernetes use a
+liveness probe on `/-/healthy`). If outages longer than the window are
+expected, for example during upgrades, raise `pgsm_max_buckets` (costs
+shared memory, restart needed).
+
+## PgStatMonitorQueryLatencyRegression
+
+**Meaning.** A frequently run query's p99 is more than 3× its own p99 a
+day earlier.
+
+**Diagnose.**
+
+1. Get the SQL: `GET /api/v1/queries/<queryid>` (or "Show SQL" in Grafana).
+2. Check `pg_stat_monitor_query_plan_changes_total` for the query: a new
+   plan is the most common cause.
+3. Check whether its calls or rows per call grew (data growth, a new
+   code path), and whether other queries slowed down at the same time
+   (resource contention, locks, I/O).
+
+**Fix.** Depends on the cause: `ANALYZE` the tables in `relations`, add or
+restore an index, or fix the application change. If the regression is
+expected (more data per call), raise the threshold for that query.
+
+## PgStatMonitorPlanChangeSlower
+
+**Meaning.** A query's most-used plan changed in the last hour and its p99
+at least doubled compared with an hour earlier. Needs
+`pg_stat_monitor.pgsm_enable_query_plan = on`.
+
+**Diagnose.**
+
+```sql
+SELECT bucket_start_time, calls, mean_exec_time, query_plan
+FROM pg_stat_monitor
+WHERE queryid = <queryid>
+ORDER BY bucket_start_time;
+```
+
+Compare the old and new plans: a sequential scan replacing an index scan,
+a different join order, or a generic plan replacing custom plans for a
+prepared statement. Check `pg_stat_user_tables.last_analyze` for the
+tables involved, and whether an index was dropped or became invalid.
+
+**Fix.** `ANALYZE` the tables; raise their statistics target for skewed
+columns (`ALTER TABLE ... ALTER COLUMN ... SET STATISTICS`); for prepared
+statements, consider `plan_cache_mode`. Restore a dropped index.
+
+## PgStatMonitorErrorRate
+
+**Meaning.** More than one statement per second fails with the same
+SQLSTATE for 10 minutes.
+
+**Diagnose.** Find the failing queries:
+`topk(10, rate(pg_stat_monitor_query_errors_total{sqlcode="<code>"}[5m]))`,
+then their SQL through the query API. Common codes: `57014` statement
+timeout, `23505` unique violation, `42P01` undefined table (a deploy
+ahead of its migration), `53300` too many connections.
+
+**Fix.** Usually in the application or its deploy; the SQLSTATE and the
+query text tell which.
+
+## PgStatMonitorDeadlocks
+
+**Meaning.** At least one deadlock (`40P01`) in 15 minutes.
+
+**Diagnose.** The server log has the details of each deadlock
+(`log_lock_waits = on` helps further). Find the queries involved with
+`pg_stat_monitor_query_errors_total{sqlcode="40P01"}`.
+
+**Fix.** Make transactions take locks in a consistent order, keep them
+short, and retry on `40P01` in the application.

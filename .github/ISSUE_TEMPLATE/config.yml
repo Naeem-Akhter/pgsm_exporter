@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Naeem-Akhter/pgsm_exporter/security/advisories/new
+    about: Report vulnerabilities privately, not as issues.
+  - name: Documentation
+    url: https://naeem-akhter.github.io/pgsm_exporter/
+    about: Setup, metrics, runbooks.
