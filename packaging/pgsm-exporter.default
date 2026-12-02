@@ -9,5 +9,9 @@ PGSM_EXPORTER_DSN=""
 # Listen address for /metrics.
 PGSM_EXPORTER_LISTEN=":9188"
 
+# Optional TLS and basic auth for /metrics: path to a web config file (see
+# README, "TLS and authentication"), readable by the pgsm-exporter user.
+PGSM_EXPORTER_WEB_CONFIG=""
+
 # Extra command-line flags, e.g. "--pgsm.top-n=100 --scrape.timeout=10s".
 PGSM_EXPORTER_ARGS=""
