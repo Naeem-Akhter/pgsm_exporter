@@ -53,6 +53,10 @@ func main() {
 		"Export latency histograms for at most this many of the top queries (each adds about 24 series; 0 disables)")
 	errTopN := flag.Int("pgsm.errors-top-n", 20,
 		"Export per-query error counts for at most this many (query, SQLSTATE) pairs, ranked by failures")
+	groupBy := flag.String("pgsm.group-by", os.Getenv("PGSM_EXPORTER_GROUP_BY"),
+		"Comma-separated workload dimensions: application_name and/or comment.<key> for sqlcommenter keys, e.g. \"application_name,comment.route\" (env PGSM_EXPORTER_GROUP_BY; empty disables the workload metrics)")
+	groupLimit := flag.Int("pgsm.group-by-limit", 100,
+		"Export at most this many workload groups; load from later groups is counted under the value __other__")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	showVersion := flag.Bool("version", false, "Print version information and exit")
@@ -68,6 +72,12 @@ func main() {
 
 	if *dsn == "" {
 		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN")
+		os.Exit(1)
+	}
+
+	fields, err := collector.ParseGroupBy(*groupBy)
+	if err != nil {
+		logger.Error("invalid flag", "err", err)
 		os.Exit(1)
 	}
 
@@ -98,6 +108,8 @@ func main() {
 			ErrorsTopN:    *errTopN,
 			IdleTimeout:   *idle,
 			ScrapeTimeout: *timeout,
+			GroupBy:       fields,
+			GroupLimit:    *groupLimit,
 		}, logger),
 		// pgsm_exporter_build_info{version, revision, goversion, ...} 1
 		versioncollector.NewCollector(program),

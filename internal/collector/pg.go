@@ -97,8 +97,9 @@ func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]Quer
 	return stats, rows.Err()
 }
 
-// bucketConfigSQL reads the bucket settings and whether plans are
-// captured (pgsm_enable_query_plan, which any session may change). Both are set at server start
+// bucketConfigSQL reads the bucket settings and whether plans and SQL
+// comments are captured (pgsm_enable_query_plan, pgsm_extract_comments;
+// any session may change those two). Both are set at server start
 // (they size shared memory), and any role may read them. pg_settings gives
 // the bare number in the setting's base unit (seconds for the bucket
 // time); current_setting() would format it with a unit, e.g. "1min".
@@ -106,16 +107,17 @@ const bucketConfigSQL = `
 SELECT max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_bucket_time'),
        max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_max_buckets'),
        coalesce(bool_or(setting = 'on') FILTER (WHERE name = 'pg_stat_monitor.pgsm_enable_query_plan'), false),
+       coalesce(bool_or(setting = 'on') FILTER (WHERE name = 'pg_stat_monitor.pgsm_extract_comments'), false),
        statement_timestamp()
 FROM pg_settings
 WHERE name IN ('pg_stat_monitor.pgsm_bucket_time', 'pg_stat_monitor.pgsm_max_buckets',
-               'pg_stat_monitor.pgsm_enable_query_plan')`
+               'pg_stat_monitor.pgsm_enable_query_plan', 'pg_stat_monitor.pgsm_extract_comments')`
 
 // BucketConfig runs bucketConfigSQL; see Source for the contract.
 func (s PGSource) BucketConfig(ctx context.Context) (BucketConfig, error) {
 	var seconds int
 	var cfg BucketConfig
-	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.PlanCapture, &cfg.Now)
+	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.PlanCapture, &cfg.CommentsCapture, &cfg.Now)
 	cfg.Duration = time.Duration(seconds) * time.Second
 	return cfg, err
 }
@@ -233,6 +235,42 @@ func (s PGSource) CompletedPlans(ctx context.Context, after, upTo time.Time) ([]
 			return nil, err
 		}
 		stats = append(stats, p)
+	}
+	return stats, rows.Err()
+}
+
+// completedWorkloadSQL sums load per database, application name and SQL
+// comments. comments is NULL or empty unless pgsm_extract_comments is on.
+const completedWorkloadSQL = `
+SELECT coalesce(datname, ''),
+       coalesce(application_name, ''),
+       coalesce(comments, ''),
+       max(bucket_start_time),
+       sum(calls)::bigint,
+       sum(total_exec_time)::float8,
+       sum(rows)::bigint
+FROM pg_stat_monitor
+WHERE bucket_done
+  AND bucket_start_time > $1
+  AND bucket_start_time <= $2
+GROUP BY 1, 2, 3`
+
+// CompletedWorkload runs completedWorkloadSQL; see Source for the contract.
+func (s PGSource) CompletedWorkload(ctx context.Context, after, upTo time.Time) ([]WorkloadStat, error) {
+	rows, err := s.Pool.Query(ctx, completedWorkloadSQL, after, upTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stats []WorkloadStat
+	for rows.Next() {
+		var w WorkloadStat
+		if err := rows.Scan(&w.Datname, &w.ApplicationName, &w.Comments, &w.LastBucket,
+			&w.Calls, &w.ExecTimeMillis, &w.Rows); err != nil {
+			return nil, err
+		}
+		stats = append(stats, w)
 	}
 	return stats, rows.Err()
 }

@@ -20,6 +20,12 @@ type Config struct {
 	ErrorsTopN    int           // export per-query error counts for at most this many (query, SQLSTATE) pairs
 	IdleTimeout   time.Duration // forget queries inactive for this long
 	ScrapeTimeout time.Duration // max time one scrape may spend in SQL
+	// GroupBy lists the workload dimensions (application name, SQL comment
+	// keys). Empty disables the workload metrics and their SQL.
+	GroupBy []GroupField
+	// GroupLimit caps the workload series per scrape; load from groups
+	// beyond it is exported under the "__other__" label value.
+	GroupLimit int
 }
 
 // Collector reads pg_stat_monitor on every scrape. Unlike a stateless
@@ -37,6 +43,9 @@ type Collector struct {
 	// lastRead is the database time of the last successful bucket read,
 	// for detecting buckets overwritten before they were read.
 	lastRead time.Time
+	// workload holds load per application and SQL comment; nil when
+	// Config.GroupBy is empty.
+	workload *workloadTotals
 	// bounds are the histogram's upper bounds in seconds, read each scrape.
 	bounds []float64
 
@@ -65,6 +74,11 @@ type Collector struct {
 	errs       *prometheus.Desc
 	trackedErr *prometheus.Desc
 	planOn     *prometheus.Desc
+	commentsOn *prometheus.Desc
+	wlCalls    *prometheus.Desc
+	wlExecTime *prometheus.Desc
+	wlRows     *prometheus.Desc
+	wlTracked  *prometheus.Desc
 	planChange *prometheus.Desc
 	plans      *prometheus.Desc
 }
@@ -100,11 +114,23 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		scrapeErrors.WithLabelValues(s)
 	}
 
+	// Workload metrics: datname plus one label per group-by field.
+	wlLabels := []string{"datname"}
+	for _, f := range cfg.GroupBy {
+		wlLabels = append(wlLabels, f.Label)
+	}
+	var workload *workloadTotals
+	if len(cfg.GroupBy) > 0 {
+		workload = newWorkloadTotals(cfg.GroupBy, cfg.GroupLimit)
+	}
+	wlNote := " by database and --pgsm.group-by fields, since the exporter started."
+
 	return &Collector{
-		src:    src,
-		cfg:    cfg,
-		logger: logger,
-		totals: newTotals(),
+		src:      src,
+		workload: workload,
+		cfg:      cfg,
+		logger:   logger,
+		totals:   newTotals(),
 
 		scrapeErrors: scrapeErrors,
 		missed: prometheus.NewCounter(prometheus.CounterOpts{
@@ -129,6 +155,11 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		errs:       desc("pg_stat_monitor_errors_total", "Executions of any query that failed with ERROR or worse, by SQLSTATE, since the exporter started.", []string{"sqlcode"}),
 		trackedErr: desc("pg_stat_monitor_tracked_query_errors", "(query, SQLSTATE) pairs the exporter holds error counts for (before the top-N cut).", nil),
 		planOn:     desc("pg_stat_monitor_query_plan_capture_enabled", "Whether pg_stat_monitor captures query plans (pgsm_enable_query_plan); plan metrics need it.", nil),
+		commentsOn: desc("pg_stat_monitor_comments_capture_enabled", "Whether pg_stat_monitor keeps SQL comments (pgsm_extract_comments); group-by comment keys need it.", nil),
+		wlCalls:    desc("pg_stat_monitor_workload_calls_total", "Executions of all queries"+wlNote, wlLabels),
+		wlExecTime: desc("pg_stat_monitor_workload_exec_time_seconds_total", "Execution time of all queries"+wlNote, wlLabels),
+		wlRows:     desc("pg_stat_monitor_workload_rows_total", "Rows returned or affected by all queries"+wlNote, wlLabels),
+		wlTracked:  desc("pg_stat_monitor_tracked_workload_groups", "Workload groups with a series of their own (at most --pgsm.group-by-limit).", nil),
 		planChange: desc("pg_stat_monitor_query_plan_changes_total", "Times the plan a query used most in a bucket differed from the bucket before"+sinceStart, queryLabels),
 		plans:      desc("pg_stat_monitor_query_plans", "Distinct plans seen for the query, ignoring constants (at most 64)"+sinceStart, queryLabels),
 		latency:    desc("pg_stat_monitor_query_latency_seconds", "Execution time per call, as pg_stat_monitor's histogram"+sinceStart, queryLabels),
@@ -141,12 +172,17 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.scrapeDuration, c.up, c.installed, c.info, c.bucketTime, c.maxBuckets, c.lastBucket, c.tracked,
 		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead, c.latency,
-		c.queryErrs, c.errs, c.trackedErr, c.planOn, c.planChange, c.plans,
+		c.queryErrs, c.errs, c.trackedErr, c.planOn, c.planChange, c.plans, c.commentsOn,
 	} {
 		ch <- d
 	}
 	c.scrapeErrors.Describe(ch)
 	c.missed.Describe(ch)
+	if c.workload != nil {
+		for _, d := range []*prometheus.Desc{c.wlCalls, c.wlExecTime, c.wlRows, c.wlTracked} {
+			ch <- d
+		}
+	}
 }
 
 // Collect runs on every scrape of /metrics.
@@ -199,6 +235,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
 	ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
 	ch <- prometheus.MustNewConstMetric(c.planOn, prometheus.GaugeValue, boolValue(cfg.PlanCapture))
+	ch <- prometheus.MustNewConstMetric(c.commentsOn, prometheus.GaugeValue, boolValue(cfg.CommentsCapture))
 
 	bounds, err := c.src.HistogramBounds(ctx)
 	if err != nil {
@@ -244,6 +281,7 @@ func (c *Collector) ingest(ctx context.Context) error {
 	}
 	var errs []ErrorStat
 	var plans []PlanStat
+	var workload []WorkloadStat
 	if upTo.After(after) {
 		if errs, err = c.src.CompletedErrors(ctx, after, upTo); err != nil {
 			return err
@@ -251,11 +289,20 @@ func (c *Collector) ingest(ctx context.Context) error {
 		if plans, err = c.src.CompletedPlans(ctx, after, upTo); err != nil {
 			return err
 		}
+		if c.workload != nil {
+			if workload, err = c.src.CompletedWorkload(ctx, after, upTo); err != nil {
+				return err
+			}
+		}
 	}
 	c.totals.add(stats)
 	c.totals.addErrors(errs)
 	c.totals.addPlans(plans)
 	c.totals.evictIdle(c.cfg.IdleTimeout)
+	if c.workload != nil {
+		c.workload.add(workload)
+		c.workload.evictIdle(c.totals.lastBucket.Add(-c.cfg.IdleTimeout))
+	}
 	return nil
 }
 
@@ -277,6 +324,15 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 	for _, e := range c.totals.topErrors(c.cfg.ErrorsTopN) {
 		ch <- prometheus.MustNewConstMetric(c.queryErrs, prometheus.CounterValue, float64(e.Count),
 			e.Datname, e.Username, strconv.FormatInt(e.QueryID, 10), e.SQLCode)
+	}
+
+	if c.workload != nil {
+		ch <- prometheus.MustNewConstMetric(c.wlTracked, prometheus.GaugeValue, float64(len(c.workload.groups)))
+		for _, w := range c.workload.series() {
+			ch <- prometheus.MustNewConstMetric(c.wlCalls, prometheus.CounterValue, float64(w.stat.Calls), w.labels...)
+			ch <- prometheus.MustNewConstMetric(c.wlExecTime, prometheus.CounterValue, w.stat.ExecTimeMillis/1000, w.labels...)
+			ch <- prometheus.MustNewConstMetric(c.wlRows, prometheus.CounterValue, float64(w.stat.Rows), w.labels...)
+		}
 	}
 
 	for i, q := range c.totals.top(c.cfg.TopN) {

@@ -141,8 +141,8 @@ func TestIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		// startPostgres sets 1-second buckets; 10 is the default count.
-		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.PlanCapture || cfg.Now.IsZero() {
-			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets, no plan capture and a time", cfg)
+		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.PlanCapture || cfg.CommentsCapture || cfg.Now.IsZero() {
+			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets, no plan or comment capture and a time", cfg)
 		}
 	})
 
@@ -314,6 +314,48 @@ func TestIntegration(t *testing.T) {
 				}
 			}
 			return len(shapes) == 2
+		})
+	})
+
+	// sqlcommenter tags reach the comments column when
+	// pgsm_extract_comments is on (settable per session).
+	t.Run("workload", func(t *testing.T) {
+		conn, err := super.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Release()
+		for _, sql := range []string{
+			`SET pg_stat_monitor.pgsm_extract_comments = on`,
+			`SET application_name = 'pgsm-it-app'`,
+		} {
+			if _, err := conn.Exec(ctx, sql); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const n = 4
+		for i := range n {
+			if _, err := conn.Exec(ctx, `SELECT $1::int /*route='%2Fpgsm-it',controller='it'*/`, i); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := newWorkloadTotals([]GroupField{{Label: "application_name"}, {Label: "route", CommentKey: "route"}}, 10)
+		eventually(t, func() bool {
+			stats, err := src.CompletedWorkload(ctx, time.Time{}, time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w = newWorkloadTotals(w.fields, w.limit)
+			w.add(stats)
+			for _, s := range w.series() {
+				if s.labels[1] == "pgsm-it-app" && s.labels[2] == "/pgsm-it" {
+					if s.stat.Calls > n {
+						t.Fatalf("counted %d calls, want %d", s.stat.Calls, n)
+					}
+					return s.stat.Calls == n
+				}
+			}
+			return false
 		})
 	})
 
