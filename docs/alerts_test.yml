@@ -64,3 +64,19 @@ tests:
               runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorplanchangeslower
               summary: Query 7 in app changed plan and its p99 latency doubled
               description: Now 9.91ms. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = 7.
+
+  - interval: 1m
+    input_series:
+      - series: pg_locks_blocked_max_wait_seconds{instance="db1",datname="app",blocking_queryid="42",blocking_state="idle in transaction"}
+        values: 30 90 150 210 270
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PgLocksBlockedTooLong
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PgLocksBlockedTooLong
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1, datname: app, blocking_queryid: "42", blocking_state: idle in transaction}
+            exp_annotations:
+              runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pglocksblockedtoolong
+              summary: Sessions in app have waited 4m 30s for a lock held by query 42 (idle in transaction)

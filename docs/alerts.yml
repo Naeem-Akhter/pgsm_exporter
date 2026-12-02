@@ -89,3 +89,15 @@ groups:
         annotations:
           runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitordeadlocks
           summary: Deadlocks on {{ $labels.instance }}
+
+      # Needs --collector.activity. A session has waited for a lock for
+      # over a minute; blocking_state="idle in transaction" means an
+      # application left a transaction open.
+      - alert: PgLocksBlockedTooLong
+        expr: max by (instance, datname, blocking_queryid, blocking_state) (pg_locks_blocked_max_wait_seconds) > 60
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pglocksblockedtoolong
+          summary: Sessions in {{ $labels.datname }} have waited {{ $value | humanizeDuration }} for a lock held by query {{ $labels.blocking_queryid }} ({{ $labels.blocking_state }})

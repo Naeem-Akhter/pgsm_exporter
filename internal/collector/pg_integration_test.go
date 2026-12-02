@@ -10,9 +10,7 @@ package collector
 
 import (
 	"context"
-	"fmt"
 	"math"
-	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -20,67 +18,19 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/testpg"
 )
 
-// startPostgres builds and starts the docker/postgres image and returns
-// its host:port. The container is removed when the test ends.
+// startPostgres starts PostgreSQL with 1-second buckets, so completed
+// buckets appear quickly.
 func startPostgres(t *testing.T) string {
-	t.Helper()
-	ctx := context.Background()
-
-	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			FromDockerfile: testcontainers.FromDockerfile{
-				Context: "../../docker/postgres",
-				// A fixed name plus KeepImage reuses one image across runs
-				// instead of leaving a new randomly named one each time.
-				Repo:      "pgsm-exporter-it-postgres",
-				Tag:       "latest",
-				KeepImage: true,
-			},
-			Env: map[string]string{"POSTGRES_PASSWORD": "postgres"},
-			Cmd: []string{"postgres",
-				"-c", "shared_preload_libraries=pg_stat_monitor",
-				// 1-second buckets, so completed buckets appear quickly.
-				"-c", "pg_stat_monitor.pgsm_bucket_time=1",
-			},
-			ExposedPorts: []string{"5432/tcp"},
-			// The image's entrypoint starts Postgres twice: once to run
-			// init.sql, then for real. Wait for the second start.
-			WaitingFor: wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(5 * time.Minute),
-		},
-		Started: true,
-	})
-	testcontainers.CleanupContainer(t, ctr)
-	if err != nil {
-		t.Fatalf("start container: %v", err)
-	}
-
-	host, err := ctr.Host(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	port, err := ctr.MappedPort(ctx, "5432/tcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return net.JoinHostPort(host, port.Port())
+	return testpg.Start(t, "pg_stat_monitor.pgsm_bucket_time=1")
 }
 
 // newPool connects as user (password = user name, as in init.sql).
 func newPool(t *testing.T, addr, user, db string) *pgxpool.Pool {
-	t.Helper()
-	dsn := fmt.Sprintf("postgres://%s:%s@%s/%s", user, user, addr, db)
-	pool, err := pgxpool.New(context.Background(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return testpg.Pool(t, addr, user, db)
 }
 
 // workloadSQL is a recognizable query for the tests to count.

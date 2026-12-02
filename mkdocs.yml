@@ -41,6 +41,7 @@ nav:
   - Metrics: metrics.md
   - How it works: how-it-works.md
   - Query API: query-api.md
+  - Optional modules: modules.md
   - Alerts and runbooks: runbooks/index.md
   - Compared with other tools: comparison.md
   - Contributing: contributing.md
