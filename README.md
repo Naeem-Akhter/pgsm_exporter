@@ -129,6 +129,8 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
+| `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
+| `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -222,6 +224,11 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_query_plan_changes_total` | counter | `datname`, `username`, `queryid` | Times the query's most-used plan changed from one bucket to the next (see [Plan changes](#plan-changes)) |
 | `pg_stat_monitor_query_plans` | gauge | `datname`, `username`, `queryid` | Distinct plans seen for the query, ignoring constants |
 | `pg_stat_monitor_query_plan_capture_enabled` | gauge | | 1 if `pgsm_enable_query_plan` is on; the plan metrics need it |
+| `pg_stat_monitor_workload_calls_total` | counter | `datname` + `--pgsm.group-by` fields | Executions of all queries, by application name and/or sqlcommenter keys |
+| `pg_stat_monitor_workload_exec_time_seconds_total` | counter | same | Execution time of all queries, by group |
+| `pg_stat_monitor_workload_rows_total` | counter | same | Rows returned or affected, by group |
+| `pg_stat_monitor_tracked_workload_groups` | gauge | | Workload groups with their own series (at most `--pgsm.group-by-limit`) |
+| `pg_stat_monitor_comments_capture_enabled` | gauge | | 1 if `pgsm_extract_comments` is on; `comment.<key>` grouping needs it |
 | `pg_stat_monitor_tracked_query_errors` | gauge | | (query, SQLSTATE) pairs held in memory, before the top-N cut |
 | `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
@@ -272,6 +279,34 @@ numbers.
 
 Use rate windows of several minutes: the counters only move once per
 pg_stat_monitor bucket (60 s by default).
+
+### Workload by application and route
+
+"Which service is hurting the database?" pg_stat_monitor records each
+statement's `application_name` and, with
+`pg_stat_monitor.pgsm_extract_comments = on`, its SQL comments. ORMs and
+frameworks that use [sqlcommenter](https://google.github.io/sqlcommenter/)
+append tags such as `/*route='%2Forders',controller='orders'*/` to every
+statement. `--pgsm.group-by` turns those into labels on the
+`pg_stat_monitor_workload_*` counters:
+
+```bash
+pgsm_exporter --pgsm.group-by=application_name,comment.route
+```
+
+```promql
+# Database time per route
+sum by (route) (rate(pg_stat_monitor_workload_exec_time_seconds_total[5m]))
+```
+
+The workload metrics have no `queryid`, so their cardinality is the number
+of distinct groups, capped by `--pgsm.group-by-limit`. A group keeps its
+series until it is idle for `--pgsm.idle-timeout`; once the limit is
+reached, new groups are counted under the label value `__other__` (so the
+counters never move between series). Choose keys with few values:
+`route`, `controller`, `service`, `action`. `traceparent` and
+`tracestate` are rejected, since they change with every request. A
+missing key gives an empty label value.
 
 ### Plan changes
 

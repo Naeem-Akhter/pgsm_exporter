@@ -35,6 +35,9 @@ type fakeSource struct {
 	// once used up).
 	planBatches [][]PlanStat
 	planCapture bool
+	// wlBatches are returned by successive CompletedWorkload calls (nil
+	// once used up).
+	wlBatches [][]WorkloadStat
 }
 
 func (f *fakeSource) Ping(context.Context) error                  { return f.pingErr }
@@ -76,6 +79,14 @@ func (f *fakeSource) CompletedPlans(context.Context, time.Time, time.Time) ([]Pl
 	}
 	next := f.planBatches[0]
 	f.planBatches = f.planBatches[1:]
+	return next, nil
+}
+func (f *fakeSource) CompletedWorkload(context.Context, time.Time, time.Time) ([]WorkloadStat, error) {
+	if len(f.wlBatches) == 0 {
+		return nil, nil
+	}
+	next := f.wlBatches[0]
+	f.wlBatches = f.wlBatches[1:]
 	return next, nil
 }
 func (f *fakeSource) HistogramBounds(context.Context) ([]float64, error) {
@@ -380,5 +391,72 @@ pg_stat_monitor_query_plans{datname="",queryid="1",username=""} 2
 	testutil.CollectAndCount(c) // scrape 1
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestWorkload checks load is grouped by application name and a
+// sqlcommenter key, adds up across scrapes, and that groups beyond the
+// limit go to "__other__".
+func TestWorkload(t *testing.T) {
+	src := &fakeSource{
+		version: "2.4.1",
+		batches: [][]QueryStat{
+			{{QueryID: 1, LastBucket: at(1), Calls: 1}},
+			{{QueryID: 1, LastBucket: at(2), Calls: 1}},
+		},
+		wlBatches: [][]WorkloadStat{
+			{
+				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Forders',db_driver='pgx'*/", LastBucket: at(1), Calls: 3, ExecTimeMillis: 300, Rows: 3},
+				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Fusers'*/", LastBucket: at(1), Calls: 1, ExecTimeMillis: 100, Rows: 1},
+			},
+			{
+				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Forders'*/", LastBucket: at(2), Calls: 2, ExecTimeMillis: 200, Rows: 2},
+				// A third group: over the limit of 2, so it goes to __other__.
+				{Datname: "app", ApplicationName: "batch", LastBucket: at(2), Calls: 5, ExecTimeMillis: 5000, Rows: 50},
+			},
+		},
+	}
+	cfg := testConfig
+	var err error
+	if cfg.GroupBy, err = ParseGroupBy("application_name, comment.route"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.GroupLimit = 2
+	c := New(src, cfg, quietLogger)
+
+	want := `
+# HELP pg_stat_monitor_tracked_workload_groups Workload groups with a series of their own (at most --pgsm.group-by-limit).
+# TYPE pg_stat_monitor_tracked_workload_groups gauge
+pg_stat_monitor_tracked_workload_groups 2
+# HELP pg_stat_monitor_workload_calls_total Executions of all queries by database and --pgsm.group-by fields, since the exporter started.
+# TYPE pg_stat_monitor_workload_calls_total counter
+pg_stat_monitor_workload_calls_total{application_name="__other__",datname="app",route="__other__"} 5
+pg_stat_monitor_workload_calls_total{application_name="api",datname="app",route="/orders"} 5
+pg_stat_monitor_workload_calls_total{application_name="api",datname="app",route="/users"} 1
+# HELP pg_stat_monitor_workload_exec_time_seconds_total Execution time of all queries by database and --pgsm.group-by fields, since the exporter started.
+# TYPE pg_stat_monitor_workload_exec_time_seconds_total counter
+pg_stat_monitor_workload_exec_time_seconds_total{application_name="__other__",datname="app",route="__other__"} 5
+pg_stat_monitor_workload_exec_time_seconds_total{application_name="api",datname="app",route="/orders"} 0.5
+pg_stat_monitor_workload_exec_time_seconds_total{application_name="api",datname="app",route="/users"} 0.1
+`
+	testutil.CollectAndCount(c) // scrape 1
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestWorkloadDisabled checks no workload metrics or SQL without GroupBy.
+func TestWorkloadDisabled(t *testing.T) {
+	src := &fakeSource{
+		version:   "2.4.1",
+		batches:   [][]QueryStat{{{QueryID: 1, LastBucket: at(1), Calls: 1}}},
+		wlBatches: [][]WorkloadStat{{{Datname: "app", Calls: 1, LastBucket: at(1)}}},
+	}
+	c := New(src, testConfig, quietLogger)
+	if n := testutil.CollectAndCount(c, "pg_stat_monitor_workload_calls_total"); n != 0 {
+		t.Errorf("got %d workload series, want 0", n)
+	}
+	if len(src.wlBatches) != 1 {
+		t.Error("CompletedWorkload was called without --pgsm.group-by")
 	}
 }

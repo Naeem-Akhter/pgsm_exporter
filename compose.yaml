@@ -22,6 +22,9 @@ services:
       # Record each statement's plan, for the plan-change metrics.
       - -c
       - pg_stat_monitor.pgsm_enable_query_plan=on
+      # Keep sqlcommenter tags, for the workload metrics by route.
+      - -c
+      - pg_stat_monitor.pgsm_extract_comments=on
     ports:
       - "5432:5432"
     healthcheck:
@@ -33,6 +36,7 @@ services:
     build: .
     environment:
       PGSM_EXPORTER_DSN: postgres://pgsm_exporter:pgsm_exporter@postgres:5432/postgres
+      PGSM_EXPORTER_GROUP_BY: application_name,comment.route
     ports:
       - "9188:9188"
     depends_on:

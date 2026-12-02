@@ -28,6 +28,9 @@ type Source interface {
 	// It is empty unless pg_stat_monitor captures plans
 	// (pgsm_enable_query_plan).
 	CompletedPlans(ctx context.Context, after, upTo time.Time) ([]PlanStat, error)
+	// CompletedWorkload returns load per database, application name and
+	// SQL comments, for the same (after, upTo] range as CompletedErrors.
+	CompletedWorkload(ctx context.Context, after, upTo time.Time) ([]WorkloadStat, error)
 	// BucketConfig returns pg_stat_monitor's bucket settings and the
 	// database's current time.
 	BucketConfig(ctx context.Context) (BucketConfig, error)
@@ -41,10 +44,11 @@ type Source interface {
 // MaxBuckets buckets of Duration each, so a bucket is overwritten
 // MaxBuckets*Duration after it starts.
 type BucketConfig struct {
-	Duration    time.Duration // pg_stat_monitor.pgsm_bucket_time
-	MaxBuckets  int           // pg_stat_monitor.pgsm_max_buckets
-	PlanCapture bool          // pg_stat_monitor.pgsm_enable_query_plan
-	Now         time.Time     // the database's clock when the settings were read
+	Duration        time.Duration // pg_stat_monitor.pgsm_bucket_time
+	MaxBuckets      int           // pg_stat_monitor.pgsm_max_buckets
+	PlanCapture     bool          // pg_stat_monitor.pgsm_enable_query_plan
+	CommentsCapture bool          // pg_stat_monitor.pgsm_extract_comments
+	Now             time.Time     // the database's clock when the settings were read
 }
 
 // ErrorStat counts one query's failed executions with one SQLSTATE.
