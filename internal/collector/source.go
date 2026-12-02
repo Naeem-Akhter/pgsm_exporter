@@ -18,6 +18,11 @@ type Source interface {
 	// completed, so the caller can add the result to running totals and
 	// pass the newest LastBucket back in next time.
 	CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error)
+	// CompletedErrors returns failed executions per query and SQLSTATE,
+	// summed over the completed buckets that started after "after" and no
+	// later than upTo. The Collector passes the newest LastBucket of a
+	// CompletedBuckets result as upTo, so both cover the same buckets.
+	CompletedErrors(ctx context.Context, after, upTo time.Time) ([]ErrorStat, error)
 	// BucketConfig returns pg_stat_monitor's bucket settings and the
 	// database's current time.
 	BucketConfig(ctx context.Context) (BucketConfig, error)
@@ -34,6 +39,16 @@ type BucketConfig struct {
 	Duration   time.Duration // pg_stat_monitor.pgsm_bucket_time
 	MaxBuckets int           // pg_stat_monitor.pgsm_max_buckets
 	Now        time.Time     // the database's clock when the settings were read
+}
+
+// ErrorStat counts one query's failed executions with one SQLSTATE.
+type ErrorStat struct {
+	Datname    string
+	Username   string
+	QueryID    int64
+	SQLCode    string // SQLSTATE, e.g. "22012" for division by zero
+	LastBucket time.Time
+	Count      int64
 }
 
 // QueryStat is one query's statistics, summed over the rows pg_stat_monitor

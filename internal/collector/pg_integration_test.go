@@ -251,6 +251,31 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("errors", func(t *testing.T) {
+		const n = 3
+		for range n {
+			if _, err := super.Exec(ctx, "SELECT 1/0 AS pgsm_it_error"); err == nil {
+				t.Fatal("division by zero succeeded")
+			}
+		}
+		eventually(t, func() bool {
+			errs, err := src.CompletedErrors(ctx, time.Time{}, time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got int64
+			for _, e := range errs {
+				if e.SQLCode == "22012" {
+					got += e.Count
+				}
+			}
+			if got > n {
+				t.Fatalf("counted %d division-by-zero errors, want %d", got, n)
+			}
+			return got == n
+		})
+	})
+
 	t.Run("collector end to end", func(t *testing.T) {
 		c := New(src, testConfig, quietLogger)
 		runWorkload(t, super, 10)

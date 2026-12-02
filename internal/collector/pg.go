@@ -158,3 +158,40 @@ func parseHistogramRanges(ranges []string) ([]float64, error) {
 	}
 	return bounds, nil
 }
+
+// completedErrorsSQL counts failed executions. pg_stat_monitor records a
+// statement that fails with ERROR or worse (elevel >= 21) on a row of its
+// own, with the SQLSTATE in sqlcode and the failures in calls.
+const completedErrorsSQL = `
+SELECT coalesce(datname, ''),
+       coalesce(username, ''),
+       queryid,
+       sqlcode,
+       max(bucket_start_time),
+       sum(calls)::bigint
+FROM pg_stat_monitor
+WHERE bucket_done
+  AND bucket_start_time > $1
+  AND bucket_start_time <= $2
+  AND elevel >= 21
+  AND sqlcode <> ''
+GROUP BY datname, username, queryid, sqlcode`
+
+// CompletedErrors runs completedErrorsSQL; see Source for the contract.
+func (s PGSource) CompletedErrors(ctx context.Context, after, upTo time.Time) ([]ErrorStat, error) {
+	rows, err := s.Pool.Query(ctx, completedErrorsSQL, after, upTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stats []ErrorStat
+	for rows.Next() {
+		var e ErrorStat
+		if err := rows.Scan(&e.Datname, &e.Username, &e.QueryID, &e.SQLCode, &e.LastBucket, &e.Count); err != nil {
+			return nil, err
+		}
+		stats = append(stats, e)
+	}
+	return stats, rows.Err()
+}

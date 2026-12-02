@@ -101,6 +101,7 @@ docker run -p 9188:9188 -e PGSM_EXPORTER_DSN='postgres://...' pgsm_exporter
 | `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
+| `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -143,6 +144,9 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_query_shared_blks_hit_total` | counter | `datname`, `username`, `queryid` | Shared buffer hits |
 | `pg_stat_monitor_query_shared_blks_read_total` | counter | `datname`, `username`, `queryid` | Shared blocks read from disk or OS cache |
 | `pg_stat_monitor_query_latency_seconds` | histogram | `datname`, `username`, `queryid` | Execution time per call, from pg_stat_monitor's histogram (top `--pgsm.histogram-top-n` queries) |
+| `pg_stat_monitor_query_errors_total` | counter | `datname`, `username`, `queryid`, `sqlcode` | Executions that failed with ERROR or worse (top `--pgsm.errors-top-n`) |
+| `pg_stat_monitor_errors_total` | counter | `sqlcode` | Failed executions of all queries, by SQLSTATE |
+| `pg_stat_monitor_tracked_query_errors` | gauge | | (query, SQLSTATE) pairs held in memory, before the top-N cut |
 | `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
@@ -164,6 +168,21 @@ rate(pg_stat_monitor_query_exec_time_seconds_total[5m])
 histogram_quantile(0.99,
   sum by (datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m])))
 ```
+
+Failed statements, which pg_stat_statements does not record at all:
+
+```promql
+# Errors per second by SQLSTATE (22012 division by zero, 40P01 deadlock,
+# 57014 statement timeout, 23505 unique violation, ...)
+sum by (sqlcode) (rate(pg_stat_monitor_errors_total[5m]))
+
+# The queries failing most
+topk(10, rate(pg_stat_monitor_query_errors_total[5m]))
+```
+
+pg_stat_monitor stores a failed statement on a row of its own, so its
+`queryid` can differ from the `queryid` of the same statement when it
+succeeds; look it up the same way as any other `queryid`.
 
 pg_stat_statements only records the mean and standard deviation of a
 query's time; pg_stat_monitor also counts calls per latency range

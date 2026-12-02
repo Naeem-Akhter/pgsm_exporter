@@ -17,6 +17,7 @@ import (
 type Config struct {
 	TopN          int           // export at most this many queries
 	HistogramTopN int           // export latency histograms for at most this many of them
+	ErrorsTopN    int           // export per-query error counts for at most this many (query, SQLSTATE) pairs
 	IdleTimeout   time.Duration // forget queries inactive for this long
 	ScrapeTimeout time.Duration // max time one scrape may spend in SQL
 }
@@ -60,6 +61,9 @@ type Collector struct {
 	blksHit    *prometheus.Desc
 	blksRead   *prometheus.Desc
 	latency    *prometheus.Desc
+	queryErrs  *prometheus.Desc
+	errs       *prometheus.Desc
+	trackedErr *prometheus.Desc
 }
 
 // Values of the "stage" label on pgsm_exporter_scrape_errors_total.
@@ -118,6 +122,9 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		rows:       desc("pg_stat_monitor_query_rows_total", "Rows returned or affected"+sinceStart, queryLabels),
 		blksHit:    desc("pg_stat_monitor_query_shared_blks_hit_total", "Shared buffer hits"+sinceStart, queryLabels),
 		blksRead:   desc("pg_stat_monitor_query_shared_blks_read_total", "Shared blocks read from disk or OS cache"+sinceStart, queryLabels),
+		queryErrs:  desc("pg_stat_monitor_query_errors_total", "Executions that failed with ERROR or worse, by SQLSTATE"+sinceStart, append(queryLabels[:len(queryLabels):len(queryLabels)], "sqlcode")),
+		errs:       desc("pg_stat_monitor_errors_total", "Executions of any query that failed with ERROR or worse, by SQLSTATE, since the exporter started.", []string{"sqlcode"}),
+		trackedErr: desc("pg_stat_monitor_tracked_query_errors", "(query, SQLSTATE) pairs the exporter holds error counts for (before the top-N cut).", nil),
 		latency:    desc("pg_stat_monitor_query_latency_seconds", "Execution time per call, as pg_stat_monitor's histogram"+sinceStart, queryLabels),
 	}
 }
@@ -128,6 +135,7 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.scrapeDuration, c.up, c.installed, c.info, c.bucketTime, c.maxBuckets, c.lastBucket, c.tracked,
 		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead, c.latency,
+		c.queryErrs, c.errs, c.trackedErr,
 	} {
 		ch <- d
 	}
@@ -213,11 +221,28 @@ func (c *Collector) fail(stage, msg string, err error) {
 
 // ingest adds newly completed buckets to the totals. Callers hold c.mu.
 func (c *Collector) ingest(ctx context.Context) error {
-	stats, err := c.src.CompletedBuckets(ctx, c.totals.lastBucket)
+	after := c.totals.lastBucket
+	stats, err := c.src.CompletedBuckets(ctx, after)
 	if err != nil {
 		return err
 	}
+	// Read the errors of exactly the buckets just read, before adding
+	// anything, so a failure here leaves the totals untouched and both
+	// reads are retried together next time.
+	upTo := after
+	for _, s := range stats {
+		if s.LastBucket.After(upTo) {
+			upTo = s.LastBucket
+		}
+	}
+	var errs []ErrorStat
+	if upTo.After(after) {
+		if errs, err = c.src.CompletedErrors(ctx, after, upTo); err != nil {
+			return err
+		}
+	}
 	c.totals.add(stats)
+	c.totals.addErrors(errs)
 	c.totals.evictIdle(c.cfg.IdleTimeout)
 	return nil
 }
@@ -231,6 +256,16 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 	}
 	ch <- prometheus.MustNewConstMetric(c.lastBucket, prometheus.GaugeValue,
 		float64(c.totals.lastBucket.Unix()))
+
+	ch <- prometheus.MustNewConstMetric(c.trackedErr, prometheus.GaugeValue,
+		float64(len(c.totals.byError)))
+	for code, n := range c.totals.bySQLCode {
+		ch <- prometheus.MustNewConstMetric(c.errs, prometheus.CounterValue, float64(n), code)
+	}
+	for _, e := range c.totals.topErrors(c.cfg.ErrorsTopN) {
+		ch <- prometheus.MustNewConstMetric(c.queryErrs, prometheus.CounterValue, float64(e.Count),
+			e.Datname, e.Username, strconv.FormatInt(e.QueryID, 10), e.SQLCode)
+	}
 
 	for i, q := range c.totals.top(c.cfg.TopN) {
 		// Label values, in the same order as queryLabels.
