@@ -2,6 +2,7 @@ package collector
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 )
@@ -25,6 +26,17 @@ type totals struct {
 	// cut and idle eviction. SQLSTATEs are a fixed, small set.
 	bySQLCode map[string]int64
 
+	// halfLife sets how fast the ranking score forgets past load; 0 ranks
+	// by total execution time since tracking started.
+	halfLife time.Duration
+	// scores rank queries for the top-N cut: execution time that decays
+	// with halfLife, measured on bucket timestamps.
+	scores map[queryKey]*score
+	// exported holds the queries in the last exported top N. They keep
+	// their place until a challenger's score beats theirs by keepMargin,
+	// so series do not flap when two queries have similar load.
+	exported map[queryKey]bool
+
 	// byPlan tracks plan changes; empty unless pg_stat_monitor captures
 	// plans (pgsm_enable_query_plan).
 	byPlan map[queryKey]*planState
@@ -36,8 +48,28 @@ type errorKey struct {
 	sqlCode string
 }
 
+// keepMargin is the hysteresis of the top-N cut: a query already
+// exported ranks as if its score were this much higher.
+const keepMargin = 1.25
+
+// score is a query's decayed execution time, valid at time at.
+type score struct {
+	value float64 // milliseconds
+	at    time.Time
+}
+
+// decayed returns the score as of now.
+func (s score) decayed(now time.Time, halfLife time.Duration) float64 {
+	if halfLife <= 0 || !now.After(s.at) {
+		return s.value
+	}
+	return s.value * math.Exp2(-float64(now.Sub(s.at))/float64(halfLife))
+}
+
 func newTotals() *totals {
 	return &totals{
+		scores:    make(map[queryKey]*score),
+		exported:  make(map[queryKey]bool),
 		byQuery:   make(map[queryKey]*QueryStat),
 		byError:   make(map[errorKey]*ErrorStat),
 		bySQLCode: make(map[string]int64),
@@ -98,6 +130,15 @@ func (t *totals) add(stats []QueryStat) {
 		cur.SharedBlksHit += s.SharedBlksHit
 		cur.SharedBlksRead += s.SharedBlksRead
 		addResp(cur, s.Resp)
+		sc := t.scores[k]
+		if sc == nil {
+			sc = &score{at: s.LastBucket}
+			t.scores[k] = sc
+		}
+		sc.value = sc.decayed(s.LastBucket, t.halfLife) + s.ExecTimeMillis
+		if s.LastBucket.After(sc.at) {
+			sc.at = s.LastBucket
+		}
 		if s.LastBucket.After(cur.LastBucket) {
 			cur.LastBucket = s.LastBucket
 		}
@@ -115,6 +156,8 @@ func (t *totals) evictIdle(idle time.Duration) {
 	for k, q := range t.byQuery {
 		if q.LastBucket.Before(cutoff) {
 			delete(t.byQuery, k) // deleting during range is allowed in Go
+			delete(t.scores, k)
+			delete(t.exported, k)
 		}
 	}
 	for k, e := range t.byError {
@@ -129,24 +172,52 @@ func (t *totals) evictIdle(idle time.Duration) {
 	}
 }
 
-// top returns copies of the n queries with the most total execution time.
+// top returns copies of the n queries with the highest ranking score:
+// recent execution time when halfLife is set, else total execution time.
+// Queries exported last time rank as if their score were keepMargin
+// higher. top does not change which queries count as exported; see
+// markExported.
 func (t *totals) top(n int) []QueryStat {
-	all := make([]QueryStat, 0, len(t.byQuery))
-	for _, q := range t.byQuery {
-		all = append(all, *q) // *q copies the struct
+	type ranked struct {
+		q     QueryStat
+		score float64
 	}
-	slices.SortFunc(all, func(a, b QueryStat) int {
-		// Descending by exec time; queryid breaks ties so the order is
+	all := make([]ranked, 0, len(t.byQuery))
+	for k, q := range t.byQuery {
+		sc := q.ExecTimeMillis
+		if s, ok := t.scores[k]; ok && t.halfLife > 0 {
+			sc = s.decayed(t.lastBucket, t.halfLife)
+		}
+		if t.exported[k] {
+			sc *= keepMargin
+		}
+		all = append(all, ranked{*q, sc}) // *q copies the struct
+	}
+	slices.SortFunc(all, func(a, b ranked) int {
+		// Descending by score; queryid breaks ties so the order is
 		// stable (Go randomizes map iteration order on purpose).
-		if c := cmp.Compare(b.ExecTimeMillis, a.ExecTimeMillis); c != 0 {
+		if c := cmp.Compare(b.score, a.score); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.QueryID, b.QueryID)
+		return cmp.Compare(a.q.QueryID, b.q.QueryID)
 	})
 	if len(all) > n {
 		all = all[:n]
 	}
-	return all
+	out := make([]QueryStat, len(all))
+	for i, r := range all {
+		out[i] = r.q
+	}
+	return out
+}
+
+// markExported records the queries just exported, for the hysteresis
+// in top.
+func (t *totals) markExported(qs []QueryStat) {
+	clear(t.exported)
+	for _, q := range qs {
+		t.exported[queryKey{q.Datname, q.Username, q.QueryID}] = true
+	}
 }
 
 // addResp adds a latency histogram to q's, range by range. If the number
@@ -163,4 +234,11 @@ func addResp(q *QueryStat, resp []int64) {
 	for i, n := range resp {
 		q.Resp[i] += n
 	}
+}
+
+// newTotalsHalfLife returns totals that rank by decayed execution time.
+func newTotalsHalfLife(halfLife time.Duration) *totals {
+	t := newTotals()
+	t.halfLife = halfLife
+	return t
 }

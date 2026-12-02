@@ -19,6 +19,10 @@ type Config struct {
 	HistogramTopN int           // export latency histograms for at most this many of them
 	ErrorsTopN    int           // export per-query error counts for at most this many (query, SQLSTATE) pairs
 	IdleTimeout   time.Duration // forget queries inactive for this long
+	// RankHalfLife makes the top-N cut follow recent load: execution time
+	// counts half as much after each half-life. 0 ranks by total
+	// execution time since the exporter started tracking the query.
+	RankHalfLife  time.Duration
 	ScrapeTimeout time.Duration // max time one scrape may spend in SQL
 	// GroupBy lists the workload dimensions (application name, SQL comment
 	// keys). Empty disables the workload metrics and their SQL.
@@ -335,7 +339,9 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 		}
 	}
 
-	for i, q := range c.totals.top(c.cfg.TopN) {
+	top := c.totals.top(c.cfg.TopN)
+	c.totals.markExported(top)
+	for i, q := range top {
 		// Label values, in the same order as queryLabels.
 		lv := []string{q.Datname, q.Username, strconv.FormatInt(q.QueryID, 10)}
 		counter := func(d *prometheus.Desc, v float64) {

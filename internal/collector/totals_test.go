@@ -94,3 +94,47 @@ func TestTotalsResp(t *testing.T) {
 		t.Errorf("Resp after a settings change = %v, want [5 5]", got)
 	}
 }
+
+// TestTopRecentLoad checks a query that was expensive long ago gives up
+// its place to a newer one when ranking by recent load, but not when
+// ranking by total time.
+func TestTopRecentLoad(t *testing.T) {
+	batches := [][]QueryStat{
+		{{QueryID: 1, LastBucket: at(0), ExecTimeMillis: 10_000}},
+		{{QueryID: 2, LastBucket: at(60), ExecTimeMillis: 4_000}},
+	}
+	for _, tt := range []struct {
+		halfLife time.Duration
+		want     int64
+	}{
+		{0, 1},                // lifetime: 10 s beats 4 s
+		{15 * time.Minute, 2}, // 10 s an hour ago is now 0.625 s
+	} {
+		tot := newTotalsHalfLife(tt.halfLife)
+		for _, b := range batches {
+			tot.add(b)
+		}
+		if got := tot.top(1)[0].QueryID; got != tt.want {
+			t.Errorf("half-life %v: top query = %d, want %d", tt.halfLife, got, tt.want)
+		}
+	}
+}
+
+// TestTopHysteresis checks an exported query keeps its place against a
+// challenger with slightly more load, and loses it to a clearly bigger one.
+func TestTopHysteresis(t *testing.T) {
+	tot := newTotalsHalfLife(15 * time.Minute)
+	tot.add([]QueryStat{{QueryID: 1, LastBucket: at(1), ExecTimeMillis: 1000}})
+	tot.markExported(tot.top(1))
+
+	tot.add([]QueryStat{{QueryID: 2, LastBucket: at(1), ExecTimeMillis: 1100}}) // +10%
+	if got := tot.top(1)[0].QueryID; got != 1 {
+		t.Fatalf("after a 10%% bigger challenger: top = %d, want 1 (kept)", got)
+	}
+	tot.markExported(tot.top(1))
+
+	tot.add([]QueryStat{{QueryID: 2, LastBucket: at(1), ExecTimeMillis: 500}}) // now +60%
+	if got := tot.top(1)[0].QueryID; got != 2 {
+		t.Errorf("after a 60%% bigger challenger: top = %d, want 2", got)
+	}
+}
