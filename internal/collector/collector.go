@@ -31,6 +31,12 @@ type Collector struct {
 	// same new buckets to the totals.
 	mu     sync.Mutex
 	totals *totals
+	// lastRead is the database time of the last successful bucket read,
+	// for detecting buckets overwritten before they were read.
+	lastRead time.Time
+
+	// missed must survive between scrapes, like scrapeErrors.
+	missed prometheus.Counter
 
 	// scrapeErrors must survive between scrapes, so instead of a Desc it
 	// is a real CounterVec that this Collector owns and forwards.
@@ -40,6 +46,8 @@ type Collector struct {
 	up         *prometheus.Desc
 	installed  *prometheus.Desc
 	info       *prometheus.Desc
+	bucketTime *prometheus.Desc
+	maxBuckets *prometheus.Desc
 	lastBucket *prometheus.Desc
 	tracked    *prometheus.Desc
 	calls      *prometheus.Desc
@@ -51,9 +59,10 @@ type Collector struct {
 
 // Values of the "stage" label on pgsm_exporter_scrape_errors_total.
 const (
-	stagePing    = "ping"
-	stageVersion = "version"
-	stageBuckets = "buckets"
+	stagePing     = "ping"
+	stageVersion  = "version"
+	stageSettings = "settings"
+	stageBuckets  = "buckets"
 )
 
 // queryLabels are the variable labels on every per-query metric. Their
@@ -75,7 +84,7 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 	}, []string{"stage"})
 	// Create every series at 0 up front, so rate() and alerts work
 	// before the first error happens.
-	for _, s := range []string{stagePing, stageVersion, stageBuckets} {
+	for _, s := range []string{stagePing, stageVersion, stageSettings, stageBuckets} {
 		scrapeErrors.WithLabelValues(s)
 	}
 
@@ -85,12 +94,18 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		logger: logger,
 		totals: newTotals(),
 
-		scrapeErrors:   scrapeErrors,
+		scrapeErrors: scrapeErrors,
+		missed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "pgsm_exporter_missed_buckets_total",
+			Help: "pg_stat_monitor buckets overwritten before the exporter read them; their statistics are lost.",
+		}),
 		scrapeDuration: desc("pgsm_exporter_last_scrape_duration_seconds", "How long the last scrape took.", nil),
 
 		up:         desc("pg_up", "Whether the last scrape could reach PostgreSQL (1 = yes, 0 = no).", nil),
 		installed:  desc("pg_stat_monitor_installed", "Whether the pg_stat_monitor extension is installed in the connected database.", nil),
 		info:       desc("pg_stat_monitor_info", "pg_stat_monitor version, as a label; value is always 1.", []string{"version"}),
+		bucketTime: desc("pg_stat_monitor_bucket_duration_seconds", "Length of one pg_stat_monitor bucket (pgsm_bucket_time).", nil),
+		maxBuckets: desc("pg_stat_monitor_max_buckets", "Number of buckets pg_stat_monitor keeps (pgsm_max_buckets).", nil),
 		lastBucket: desc("pg_stat_monitor_last_bucket_timestamp_seconds", "Start time of the newest completed bucket added to the counters.", nil),
 		tracked:    desc("pg_stat_monitor_tracked_queries", "Queries the exporter holds totals for (before the top-N cut).", nil),
 		calls:      desc("pg_stat_monitor_query_calls_total", "Number of executions"+sinceStart, queryLabels),
@@ -105,12 +120,13 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 // calls it once, at registration, to check for duplicate metric names.
 func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
-		c.scrapeDuration, c.up, c.installed, c.info, c.lastBucket, c.tracked,
+		c.scrapeDuration, c.up, c.installed, c.info, c.bucketTime, c.maxBuckets, c.lastBucket, c.tracked,
 		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead,
 	} {
 		ch <- d
 	}
 	c.scrapeErrors.Describe(ch)
+	c.missed.Describe(ch)
 }
 
 // Collect runs on every scrape of /metrics.
@@ -122,6 +138,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(c.scrapeDuration, prometheus.GaugeValue,
 			time.Since(start).Seconds())
 		c.scrapeErrors.Collect(ch)
+		c.missed.Collect(ch)
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.ScrapeTimeout)
@@ -149,13 +166,29 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// If this fails we still export the unchanged totals. lastBucket did
-	// not move, so the next successful scrape picks up the missed buckets
-	// (as long as pg_stat_monitor still retains them).
+	// If a step fails we still export the unchanged totals. lastBucket did
+	// not move, so the next successful scrape picks up the buckets this one
+	// could not read (as long as pg_stat_monitor still retains them).
+	defer c.export(ch)
+
+	cfg, err := c.src.BucketConfig(ctx)
+	if err != nil {
+		c.fail(stageSettings, "cannot read pg_stat_monitor settings", err)
+		return
+	}
+	ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
+	ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
+
 	if err := c.ingest(ctx); err != nil {
 		c.fail(stageBuckets, "cannot read pg_stat_monitor buckets", err)
+		return
 	}
-	c.export(ch)
+	if n := missedBuckets(c.lastRead, cfg.Now, cfg); n > 0 {
+		c.logger.Warn("pg_stat_monitor overwrote buckets before they were read; their statistics are lost",
+			"buckets", n, "since", c.lastRead, "retention", time.Duration(cfg.MaxBuckets)*cfg.Duration)
+		c.missed.Add(float64(n))
+	}
+	c.lastRead = cfg.Now
 }
 
 // fail logs a scrape error and counts it under the given stage.

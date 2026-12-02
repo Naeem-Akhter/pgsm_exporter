@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -19,6 +20,10 @@ type fakeSource struct {
 	version string
 	batches [][]QueryStat // returned by successive CompletedBuckets calls
 	afters  []time.Time   // the "after" argument of each call
+	// nows are the database times returned by successive BucketConfig
+	// calls; once used up, the last one repeats.
+	nows        []time.Time
+	settingsErr error
 }
 
 func (f *fakeSource) Ping(context.Context) error                  { return f.pingErr }
@@ -31,6 +36,16 @@ func (f *fakeSource) CompletedBuckets(_ context.Context, after time.Time) ([]Que
 	next := f.batches[0]
 	f.batches = f.batches[1:]
 	return next, nil
+}
+func (f *fakeSource) BucketConfig(context.Context) (BucketConfig, error) {
+	cfg := BucketConfig{Duration: time.Minute, MaxBuckets: 10}
+	if len(f.nows) > 0 {
+		cfg.Now = f.nows[0]
+		if len(f.nows) > 1 {
+			f.nows = f.nows[1:]
+		}
+	}
+	return cfg, f.settingsErr
 }
 
 var (
@@ -58,6 +73,7 @@ pg_up 0
 # TYPE pgsm_exporter_scrape_errors_total counter
 pgsm_exporter_scrape_errors_total{stage="buckets"} 0
 pgsm_exporter_scrape_errors_total{stage="ping"} 1
+pgsm_exporter_scrape_errors_total{stage="settings"} 0
 pgsm_exporter_scrape_errors_total{stage="version"} 0
 `,
 		},
@@ -146,4 +162,49 @@ func metricNames(text string) []string {
 		}
 	}
 	return names
+}
+
+// TestMissedBucketsCounted scrapes three times; the database clock jumps
+// 15 minutes between the second and third, as if the exporter had been
+// down. With 10 buckets of 60 s, 6 of the 15 completed buckets are gone.
+func TestMissedBucketsCounted(t *testing.T) {
+	t0 := at(0).Add(30 * time.Second)
+	src := &fakeSource{
+		version: "2.4.1",
+		batches: [][]QueryStat{nil, nil, nil},
+		nows:    []time.Time{t0, t0.Add(15 * time.Second), t0.Add(15*time.Second + 15*time.Minute)},
+	}
+	c := New(src, testConfig, quietLogger)
+
+	want := `
+# HELP pg_stat_monitor_bucket_duration_seconds Length of one pg_stat_monitor bucket (pgsm_bucket_time).
+# TYPE pg_stat_monitor_bucket_duration_seconds gauge
+pg_stat_monitor_bucket_duration_seconds 60
+# HELP pg_stat_monitor_max_buckets Number of buckets pg_stat_monitor keeps (pgsm_max_buckets).
+# TYPE pg_stat_monitor_max_buckets gauge
+pg_stat_monitor_max_buckets 10
+# HELP pgsm_exporter_missed_buckets_total pg_stat_monitor buckets overwritten before the exporter read them; their statistics are lost.
+# TYPE pgsm_exporter_missed_buckets_total counter
+pgsm_exporter_missed_buckets_total %d
+`
+	for scrape, missed := range []int{0, 0, 6} {
+		w := fmt.Sprintf(want, missed)
+		if err := testutil.CollectAndCompare(c, strings.NewReader(w), metricNames(w)...); err != nil {
+			t.Errorf("scrape %d: %v", scrape+1, err)
+		}
+	}
+}
+
+// TestSettingsErrorSkipsRead checks a failed settings read counts an
+// error and does not read buckets, so no bucket is skipped.
+func TestSettingsErrorSkipsRead(t *testing.T) {
+	src := &fakeSource{version: "2.4.1", settingsErr: errors.New("boom")}
+	c := New(src, testConfig, quietLogger)
+	testutil.CollectAndCount(c)
+	if got := testutil.ToFloat64(c.scrapeErrors.WithLabelValues(stageSettings)); got != 1 {
+		t.Errorf("settings errors = %v, want 1", got)
+	}
+	if len(src.afters) != 0 {
+		t.Errorf("CompletedBuckets called %d times, want 0", len(src.afters))
+	}
 }

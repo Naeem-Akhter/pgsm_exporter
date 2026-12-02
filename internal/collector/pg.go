@@ -72,3 +72,23 @@ func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]Quer
 	// rows.Err() is nil only in the first case.
 	return stats, rows.Err()
 }
+
+// bucketConfigSQL reads the bucket settings. Both are set at server start
+// (they size shared memory), and any role may read them. pg_settings gives
+// the bare number in the setting's base unit (seconds for the bucket
+// time); current_setting() would format it with a unit, e.g. "1min".
+const bucketConfigSQL = `
+SELECT max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_bucket_time'),
+       max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_max_buckets'),
+       statement_timestamp()
+FROM pg_settings
+WHERE name IN ('pg_stat_monitor.pgsm_bucket_time', 'pg_stat_monitor.pgsm_max_buckets')`
+
+// BucketConfig runs bucketConfigSQL; see Source for the contract.
+func (s PGSource) BucketConfig(ctx context.Context) (BucketConfig, error) {
+	var seconds int
+	var cfg BucketConfig
+	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.Now)
+	cfg.Duration = time.Duration(seconds) * time.Second
+	return cfg, err
+}
