@@ -134,6 +134,8 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_up` | gauge | | 1 if the last scrape reached PostgreSQL |
 | `pg_stat_monitor_installed` | gauge | | 1 if the extension exists in the connected database |
 | `pg_stat_monitor_info` | gauge | `version` | Extension version; value is always 1 |
+| `pg_stat_monitor_bucket_duration_seconds` | gauge | | Length of one bucket (`pgsm_bucket_time`) |
+| `pg_stat_monitor_max_buckets` | gauge | | Buckets kept (`pgsm_max_buckets`) |
 | `pg_stat_monitor_query_calls_total` | counter | `datname`, `username`, `queryid` | Executions |
 | `pg_stat_monitor_query_exec_time_seconds_total` | counter | `datname`, `username`, `queryid` | Execution time |
 | `pg_stat_monitor_query_rows_total` | counter | `datname`, `username`, `queryid` | Rows returned or affected |
@@ -142,7 +144,8 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
-| `pgsm_exporter_scrape_errors_total` | counter | `stage` | Scrape errors by stage: `ping`, `version`, `buckets` |
+| `pgsm_exporter_scrape_errors_total` | counter | `stage` | Scrape errors by stage: `ping`, `version`, `settings`, `buckets` |
+| `pgsm_exporter_missed_buckets_total` | counter | | Buckets overwritten before the exporter read them (see [Data loss](#data-loss)) |
 | `pgsm_exporter_build_info` | gauge | `version`, `revision`, `branch`, `goversion`, `goos`, `goarch`, `tags` | Build information; value is always 1 |
 
 Per-query counters start when the exporter first sees a query. Useful queries:
@@ -187,6 +190,26 @@ Consequences:
   pg_stat_monitor still retains them.
 - Concurrent scrapes are serialized with a mutex so the same bucket cannot
   be counted twice.
+
+<a id="data-loss"></a>**Data loss.** pg_stat_monitor overwrites its oldest bucket when it
+starts a new one, so it holds `pgsm_max_buckets × pgsm_bucket_time` of
+history (10 minutes by default). If the exporter cannot read for longer
+than that (it is down, or PostgreSQL is unreachable from it), the
+overwritten buckets are gone and the counters undercount. The exporter
+detects this from the database clock and the bucket settings, logs a
+warning, and adds the number of lost buckets to
+`pgsm_exporter_missed_buckets_total`. A lost bucket may have been empty;
+the counter says data could be missing, not how much. Alert on it:
+
+```yaml
+- alert: PgStatMonitorMissedBuckets
+  expr: increase(pgsm_exporter_missed_buckets_total[30m]) > 0
+  annotations:
+    summary: pg_stat_monitor overwrote buckets before pgsm_exporter read them
+```
+
+Raise `pgsm_max_buckets` (it costs shared memory) if the exporter may be
+away longer than the window, for example during upgrades.
 
 **Cardinality.** Each `(datname, username, queryid)` is one series per
 metric. Only the top `--pgsm.top-n` queries by total execution time are

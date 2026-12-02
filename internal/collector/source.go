@@ -18,6 +18,18 @@ type Source interface {
 	// completed, so the caller can add the result to running totals and
 	// pass the newest LastBucket back in next time.
 	CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error)
+	// BucketConfig returns pg_stat_monitor's bucket settings and the
+	// database's current time.
+	BucketConfig(ctx context.Context) (BucketConfig, error)
+}
+
+// BucketConfig describes pg_stat_monitor's ring of buckets: it keeps
+// MaxBuckets buckets of Duration each, so a bucket is overwritten
+// MaxBuckets*Duration after it starts.
+type BucketConfig struct {
+	Duration   time.Duration // pg_stat_monitor.pgsm_bucket_time
+	MaxBuckets int           // pg_stat_monitor.pgsm_max_buckets
+	Now        time.Time     // the database's clock when the settings were read
 }
 
 // QueryStat is one query's statistics, summed over the rows pg_stat_monitor

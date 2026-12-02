@@ -134,6 +134,34 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("bucket config", func(t *testing.T) {
+		cfg, err := src.BucketConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// startPostgres sets 1-second buckets; 10 is the default count.
+		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.Now.IsZero() {
+			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets and a time", cfg)
+		}
+	})
+
+	// With 10 one-second buckets, a 15-second pause between scrapes lets
+	// pg_stat_monitor overwrite buckets before they are read.
+	t.Run("missed buckets", func(t *testing.T) {
+		c := New(src, testConfig, quietLogger)
+		testutil.CollectAndCount(c)
+		if got := testutil.ToFloat64(c.missed); got != 0 {
+			t.Fatalf("missed after first scrape = %v, want 0", got)
+		}
+		time.Sleep(15 * time.Second)
+		testutil.CollectAndCount(c)
+		// 15 buckets completed, at most 9 retained: at least 5 missed
+		// (one less if the scrapes fall unluckily on bucket edges).
+		if got := testutil.ToFloat64(c.missed); got < 5 || got > 7 {
+			t.Errorf("missed = %v, want about 6", got)
+		}
+	})
+
 	t.Run("extension missing", func(t *testing.T) {
 		if _, err := super.Exec(ctx, "CREATE DATABASE noext"); err != nil {
 			t.Fatal(err)
@@ -204,6 +232,7 @@ pg_stat_monitor_installed 1
 # TYPE pgsm_exporter_scrape_errors_total counter
 pgsm_exporter_scrape_errors_total{stage="buckets"} 0
 pgsm_exporter_scrape_errors_total{stage="ping"} 0
+pgsm_exporter_scrape_errors_total{stage="settings"} 0
 pgsm_exporter_scrape_errors_total{stage="version"} 0
 `
 		if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {
