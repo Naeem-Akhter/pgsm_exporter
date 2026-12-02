@@ -1,14 +1,17 @@
 name: Release
 
-# Pushing a version tag (e.g. "git tag v0.1.0 && git push origin v0.1.0")
-# builds the binaries, tarballs, .deb and .rpm packages and checksums, and
-# creates a draft GitHub release with them, to review before publishing.
+# Pushing a version tag (e.g. "git tag v0.2.0 && git push origin v0.2.0")
+# builds the binaries, tarballs, .deb and .rpm packages, SBOMs and
+# checksums, pushes a multi-arch image to GHCR, signs the image and the
+# checksums with cosign, and creates a draft GitHub release to review.
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write # create the release and upload its files
+  packages: write # push the image to ghcr.io
+  id-token: write # OIDC token for keyless cosign signing
 
 jobs:
   goreleaser:
@@ -20,6 +23,17 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # QEMU runs the arm64 image steps on the amd64 runner; the binaries
+      # themselves are cross-compiled by Go, so this stays fast.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@v3
+      - uses: anchore/sbom-action/download-syft@v0
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.20.3

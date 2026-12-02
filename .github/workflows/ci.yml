@@ -76,10 +76,26 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # goreleaser builds the multi-arch image even in a snapshot, which
+      # needs QEMU and a buildx builder that supports several platforms.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: anchore/sbom-action/download-syft@v0
+      # Signing needs the OIDC token of a real release, so skip it here.
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.20.3
-          args: release --snapshot --clean
+          args: release --snapshot --clean --skip=sign
+      # The snapshot image stays in the buildx cache, so rebuild the amd64
+      # one from the snapshot binary (laid out the way goreleaser lays out
+      # its build context), load it, and check that it starts.
+      - name: Release image smoke test
+        run: |
+          mkdir -p ctx/linux/amd64
+          cp dist/pgsm_exporter_linux_amd64_v1/pgsm_exporter ctx/linux/amd64/
+          docker buildx build --platform linux/amd64 --load \
+            -f Dockerfile.release -t pgsm_exporter:release-ci ctx
+          docker run --rm pgsm_exporter:release-ci --version
 
   # Builds the snap and checks that the service starts under strict
   # confinement, which needs AppArmor and so a real Ubuntu host.
