@@ -28,7 +28,12 @@ workload, Prometheus and Grafana. After a couple of minutes, open:
 - Raw metrics: <http://localhost:9188/metrics>
 
 The workload includes a deliberately slow query (`SELECT pg_sleep(0.2)`),
-which should top the "slowest queries" panel at about 200 ms per call.
+which should top the "slowest queries" panel at about 200 ms per call and
+the p99 panel at about 210 ms (the top of its histogram range), and a
+statement that fails with division by zero (SQLSTATE `22012`) every few
+seconds. Prometheus loads the alerting rules from
+[`docs/alerts.yml`](docs/alerts.yml); see them at
+<http://localhost:9090/alerts>.
 
 Stop everything with `docker compose down`.
 
@@ -122,6 +127,8 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--web.config.file` | `PGSM_EXPORTER_WEB_CONFIG` | (none) | TLS and basic auth settings; see [TLS and authentication](#tls-and-authentication) |
 | `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
+| `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
+| `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
 
@@ -209,6 +216,10 @@ Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
 | `pg_stat_monitor_query_rows_total` | counter | `datname`, `username`, `queryid` | Rows returned or affected |
 | `pg_stat_monitor_query_shared_blks_hit_total` | counter | `datname`, `username`, `queryid` | Shared buffer hits |
 | `pg_stat_monitor_query_shared_blks_read_total` | counter | `datname`, `username`, `queryid` | Shared blocks read from disk or OS cache |
+| `pg_stat_monitor_query_latency_seconds` | histogram | `datname`, `username`, `queryid` | Execution time per call, from pg_stat_monitor's histogram (top `--pgsm.histogram-top-n` queries) |
+| `pg_stat_monitor_query_errors_total` | counter | `datname`, `username`, `queryid`, `sqlcode` | Executions that failed with ERROR or worse (top `--pgsm.errors-top-n`) |
+| `pg_stat_monitor_errors_total` | counter | `sqlcode` | Failed executions of all queries, by SQLSTATE |
+| `pg_stat_monitor_tracked_query_errors` | gauge | | (query, SQLSTATE) pairs held in memory, before the top-N cut |
 | `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
 | `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
@@ -225,7 +236,36 @@ topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))
 # Mean time per call
 rate(pg_stat_monitor_query_exec_time_seconds_total[5m])
   / rate(pg_stat_monitor_query_calls_total[5m])
+
+# 99th percentile time per call, per query
+histogram_quantile(0.99,
+  sum by (datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m])))
 ```
+
+Failed statements, which pg_stat_statements does not record at all:
+
+```promql
+# Errors per second by SQLSTATE (22012 division by zero, 40P01 deadlock,
+# 57014 statement timeout, 23505 unique violation, ...)
+sum by (sqlcode) (rate(pg_stat_monitor_errors_total[5m]))
+
+# The queries failing most
+topk(10, rate(pg_stat_monitor_query_errors_total[5m]))
+```
+
+pg_stat_monitor stores a failed statement on a row of its own, so its
+`queryid` can differ from the `queryid` of the same statement when it
+succeeds; look it up the same way as any other `queryid`.
+
+pg_stat_statements only records the mean and standard deviation of a
+query's time; pg_stat_monitor also counts calls per latency range
+(`resp_calls`), which is what makes percentiles possible. The ranges come
+from the `pg_stat_monitor.pgsm_histogram_min`, `_max` and `_buckets`
+settings (by default 22 ranges from 1 ms to 100 s, logarithmic) and are
+read from the extension on each scrape, so the `le` labels always match
+the server. A percentile is only as precise as the range it falls in;
+narrow `pgsm_histogram_min`/`_max` around your real latencies for sharper
+numbers.
 
 Use rate windows of several minutes: the counters only move once per
 pg_stat_monitor bucket (60 s by default).
@@ -276,12 +316,18 @@ the counter says data could be missing, not how much. Alert on it:
     summary: pg_stat_monitor overwrote buckets before pgsm_exporter read them
 ```
 
+This rule and others (latency regression, error rate, deadlocks,
+PostgreSQL unreachable) are in [`docs/alerts.yml`](docs/alerts.yml), with
+`promtool` unit tests in `docs/alerts_test.yml`.
+
 Raise `pgsm_max_buckets` (it costs shared memory) if the exporter may be
 away longer than the window, for example during upgrades.
 
 **Cardinality.** Each `(datname, username, queryid)` is one series per
 metric. Only the top `--pgsm.top-n` queries by total execution time are
-exported. The SQL text is deliberately not a label. pg_stat_monitor also
+exported. A latency histogram adds about 24 series per query (one per
+range, plus `_sum` and `_count`), so it is exported only for the top
+`--pgsm.histogram-top-n` of them. The SQL text is deliberately not a label. pg_stat_monitor also
 splits rows by client IP, application name, plan and top-level flag; the
 exporter sums those away.
 

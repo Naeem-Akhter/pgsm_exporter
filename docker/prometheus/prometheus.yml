@@ -3,6 +3,11 @@ global:
   # completed bucket shows up in Prometheus within ~15s.
   scrape_interval: 15s
 
+# The alerting rules shipped in docs/alerts.yml; see them firing under
+# http://localhost:9090/alerts.
+rule_files:
+  - /etc/prometheus/alerts.yml
+
 scrape_configs:
   - job_name: pgsm_exporter
     static_configs:

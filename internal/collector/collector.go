@@ -5,6 +5,7 @@ package collector
 import (
 	"context"
 	"log/slog"
+	"math"
 	"strconv"
 	"sync"
 	"time"
@@ -15,6 +16,8 @@ import (
 // Config holds the Collector's tunables.
 type Config struct {
 	TopN          int           // export at most this many queries
+	HistogramTopN int           // export latency histograms for at most this many of them
+	ErrorsTopN    int           // export per-query error counts for at most this many (query, SQLSTATE) pairs
 	IdleTimeout   time.Duration // forget queries inactive for this long
 	ScrapeTimeout time.Duration // max time one scrape may spend in SQL
 }
@@ -34,6 +37,8 @@ type Collector struct {
 	// lastRead is the database time of the last successful bucket read,
 	// for detecting buckets overwritten before they were read.
 	lastRead time.Time
+	// bounds are the histogram's upper bounds in seconds, read each scrape.
+	bounds []float64
 
 	// missed must survive between scrapes, like scrapeErrors.
 	missed prometheus.Counter
@@ -55,6 +60,10 @@ type Collector struct {
 	rows       *prometheus.Desc
 	blksHit    *prometheus.Desc
 	blksRead   *prometheus.Desc
+	latency    *prometheus.Desc
+	queryErrs  *prometheus.Desc
+	errs       *prometheus.Desc
+	trackedErr *prometheus.Desc
 }
 
 // Values of the "stage" label on pgsm_exporter_scrape_errors_total.
@@ -113,6 +122,10 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		rows:       desc("pg_stat_monitor_query_rows_total", "Rows returned or affected"+sinceStart, queryLabels),
 		blksHit:    desc("pg_stat_monitor_query_shared_blks_hit_total", "Shared buffer hits"+sinceStart, queryLabels),
 		blksRead:   desc("pg_stat_monitor_query_shared_blks_read_total", "Shared blocks read from disk or OS cache"+sinceStart, queryLabels),
+		queryErrs:  desc("pg_stat_monitor_query_errors_total", "Executions that failed with ERROR or worse, by SQLSTATE"+sinceStart, append(queryLabels[:len(queryLabels):len(queryLabels)], "sqlcode")),
+		errs:       desc("pg_stat_monitor_errors_total", "Executions of any query that failed with ERROR or worse, by SQLSTATE, since the exporter started.", []string{"sqlcode"}),
+		trackedErr: desc("pg_stat_monitor_tracked_query_errors", "(query, SQLSTATE) pairs the exporter holds error counts for (before the top-N cut).", nil),
+		latency:    desc("pg_stat_monitor_query_latency_seconds", "Execution time per call, as pg_stat_monitor's histogram"+sinceStart, queryLabels),
 	}
 }
 
@@ -121,7 +134,8 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.scrapeDuration, c.up, c.installed, c.info, c.bucketTime, c.maxBuckets, c.lastBucket, c.tracked,
-		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead,
+		c.calls, c.execTime, c.rows, c.blksHit, c.blksRead, c.latency,
+		c.queryErrs, c.errs, c.trackedErr,
 	} {
 		ch <- d
 	}
@@ -179,6 +193,13 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
 	ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
 
+	bounds, err := c.src.HistogramBounds(ctx)
+	if err != nil {
+		c.fail(stageSettings, "cannot read pg_stat_monitor histogram ranges", err)
+		return
+	}
+	c.bounds = bounds
+
 	if err := c.ingest(ctx); err != nil {
 		c.fail(stageBuckets, "cannot read pg_stat_monitor buckets", err)
 		return
@@ -200,11 +221,28 @@ func (c *Collector) fail(stage, msg string, err error) {
 
 // ingest adds newly completed buckets to the totals. Callers hold c.mu.
 func (c *Collector) ingest(ctx context.Context) error {
-	stats, err := c.src.CompletedBuckets(ctx, c.totals.lastBucket)
+	after := c.totals.lastBucket
+	stats, err := c.src.CompletedBuckets(ctx, after)
 	if err != nil {
 		return err
 	}
+	// Read the errors of exactly the buckets just read, before adding
+	// anything, so a failure here leaves the totals untouched and both
+	// reads are retried together next time.
+	upTo := after
+	for _, s := range stats {
+		if s.LastBucket.After(upTo) {
+			upTo = s.LastBucket
+		}
+	}
+	var errs []ErrorStat
+	if upTo.After(after) {
+		if errs, err = c.src.CompletedErrors(ctx, after, upTo); err != nil {
+			return err
+		}
+	}
 	c.totals.add(stats)
+	c.totals.addErrors(errs)
 	c.totals.evictIdle(c.cfg.IdleTimeout)
 	return nil
 }
@@ -219,7 +257,17 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.lastBucket, prometheus.GaugeValue,
 		float64(c.totals.lastBucket.Unix()))
 
-	for _, q := range c.totals.top(c.cfg.TopN) {
+	ch <- prometheus.MustNewConstMetric(c.trackedErr, prometheus.GaugeValue,
+		float64(len(c.totals.byError)))
+	for code, n := range c.totals.bySQLCode {
+		ch <- prometheus.MustNewConstMetric(c.errs, prometheus.CounterValue, float64(n), code)
+	}
+	for _, e := range c.totals.topErrors(c.cfg.ErrorsTopN) {
+		ch <- prometheus.MustNewConstMetric(c.queryErrs, prometheus.CounterValue, float64(e.Count),
+			e.Datname, e.Username, strconv.FormatInt(e.QueryID, 10), e.SQLCode)
+	}
+
+	for i, q := range c.totals.top(c.cfg.TopN) {
 		// Label values, in the same order as queryLabels.
 		lv := []string{q.Datname, q.Username, strconv.FormatInt(q.QueryID, 10)}
 		counter := func(d *prometheus.Desc, v float64) {
@@ -230,5 +278,27 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 		counter(c.rows, float64(q.Rows))
 		counter(c.blksHit, float64(q.SharedBlksHit))
 		counter(c.blksRead, float64(q.SharedBlksRead))
+		if i < c.cfg.HistogramTopN {
+			c.exportLatency(ch, q, lv)
+		}
 	}
+}
+
+// exportLatency sends q's latency histogram. pg_stat_monitor counts calls
+// per range; Prometheus buckets are cumulative ("le": at most this long).
+// The sum is the total execution time, so the histogram's _sum/_count is
+// the mean, as with the exec time and calls counters.
+func (c *Collector) exportLatency(ch chan<- prometheus.Metric, q QueryStat, lv []string) {
+	if len(q.Resp) == 0 || len(q.Resp) != len(c.bounds) {
+		return // not seen yet, or counted under other histogram settings
+	}
+	buckets := make(map[float64]uint64, len(c.bounds))
+	var cum uint64
+	for i, n := range q.Resp {
+		cum += uint64(n)
+		if !math.IsInf(c.bounds[i], 1) { // +Inf is implied by the count
+			buckets[c.bounds[i]] = cum
+		}
+	}
+	ch <- prometheus.MustNewConstHistogram(c.latency, cum, q.ExecTimeMillis/1000, buckets, lv...)
 }

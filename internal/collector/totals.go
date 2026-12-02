@@ -19,10 +19,63 @@ type queryKey struct {
 type totals struct {
 	byQuery    map[queryKey]*QueryStat
 	lastBucket time.Time // newest bucket added so far
+
+	byError map[errorKey]*ErrorStat
+	// bySQLCode counts failures of all queries, so it survives the top-N
+	// cut and idle eviction. SQLSTATEs are a fixed, small set.
+	bySQLCode map[string]int64
+}
+
+// errorKey identifies one exported error series.
+type errorKey struct {
+	queryKey
+	sqlCode string
 }
 
 func newTotals() *totals {
-	return &totals{byQuery: make(map[queryKey]*QueryStat)}
+	return &totals{
+		byQuery:   make(map[queryKey]*QueryStat),
+		byError:   make(map[errorKey]*ErrorStat),
+		bySQLCode: make(map[string]int64),
+	}
+}
+
+// addErrors adds the error counts of newly completed buckets.
+func (t *totals) addErrors(stats []ErrorStat) {
+	for _, s := range stats {
+		k := errorKey{queryKey{s.Datname, s.Username, s.QueryID}, s.SQLCode}
+		cur, ok := t.byError[k]
+		if !ok {
+			cur = &ErrorStat{Datname: s.Datname, Username: s.Username, QueryID: s.QueryID, SQLCode: s.SQLCode}
+			t.byError[k] = cur
+		}
+		cur.Count += s.Count
+		if s.LastBucket.After(cur.LastBucket) {
+			cur.LastBucket = s.LastBucket
+		}
+		t.bySQLCode[s.SQLCode] += s.Count
+	}
+}
+
+// topErrors returns copies of the n error series with the most failures.
+func (t *totals) topErrors(n int) []ErrorStat {
+	all := make([]ErrorStat, 0, len(t.byError))
+	for _, e := range t.byError {
+		all = append(all, *e)
+	}
+	slices.SortFunc(all, func(a, b ErrorStat) int {
+		if c := cmp.Compare(b.Count, a.Count); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.QueryID, b.QueryID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.SQLCode, b.SQLCode)
+	})
+	if len(all) > n {
+		all = all[:n]
+	}
+	return all
 }
 
 // add adds the stats of newly completed buckets to the running totals.
@@ -39,6 +92,7 @@ func (t *totals) add(stats []QueryStat) {
 		cur.Rows += s.Rows
 		cur.SharedBlksHit += s.SharedBlksHit
 		cur.SharedBlksRead += s.SharedBlksRead
+		addResp(cur, s.Resp)
 		if s.LastBucket.After(cur.LastBucket) {
 			cur.LastBucket = s.LastBucket
 		}
@@ -56,6 +110,11 @@ func (t *totals) evictIdle(idle time.Duration) {
 	for k, q := range t.byQuery {
 		if q.LastBucket.Before(cutoff) {
 			delete(t.byQuery, k) // deleting during range is allowed in Go
+		}
+	}
+	for k, e := range t.byError {
+		if e.LastBucket.Before(cutoff) {
+			delete(t.byError, k)
 		}
 	}
 }
@@ -78,4 +137,20 @@ func (t *totals) top(n int) []QueryStat {
 		all = all[:n]
 	}
 	return all
+}
+
+// addResp adds a latency histogram to q's, range by range. If the number
+// of ranges changed (pg_stat_monitor's histogram settings changed with a
+// restart), the old counts no longer line up, so they start over; for
+// Prometheus that is an ordinary counter reset.
+func addResp(q *QueryStat, resp []int64) {
+	if len(resp) == 0 {
+		return
+	}
+	if len(q.Resp) != len(resp) {
+		q.Resp = make([]int64, len(resp))
+	}
+	for i, n := range resp {
+		q.Resp[i] += n
+	}
 }

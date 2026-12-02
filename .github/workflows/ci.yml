@@ -55,6 +55,18 @@ jobs:
       - name: Integration tests
         run: go test -race -tags integration ./...
 
+  # Syntax-checks and unit-tests the alerting rules in docs/.
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: promtool
+        run: |
+          docker run --rm -v "$PWD/docs":/d -w /d --entrypoint promtool \
+            prom/prometheus:v3.16.0 check rules alerts.yml
+          docker run --rm -v "$PWD/docs":/d -w /d --entrypoint promtool \
+            prom/prometheus:v3.16.0 test rules alerts_test.yml
+
   docker:
     runs-on: ubuntu-latest
     steps:

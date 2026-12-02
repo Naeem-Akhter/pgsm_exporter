@@ -11,6 +11,7 @@ package collector
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"strings"
 	"testing"
@@ -209,6 +210,69 @@ func TestIntegration(t *testing.T) {
 				t.Fatalf("counted %d calls, want %d: some were counted twice", total, n)
 			}
 			return total == n
+		})
+	})
+
+	// The histogram must have one count per call, in as many ranges as
+	// range() describes, so _count matches the calls counter.
+	t.Run("latency histogram", func(t *testing.T) {
+		bounds, err := src.HistogramBounds(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(bounds) < 2 || !math.IsInf(bounds[len(bounds)-1], 1) {
+			t.Fatalf("bounds = %v, want several ending in +Inf", bounds)
+		}
+		runWorkload(t, super, 5)
+		id := workloadQueryID(t, super)
+		var calls, inRanges int64
+		eventually(t, func() bool {
+			stats, err := src.CompletedBuckets(ctx, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls, inRanges = 0, 0
+			for _, s := range stats {
+				if s.QueryID != id {
+					continue
+				}
+				if len(s.Resp) != len(bounds) {
+					t.Fatalf("%d ranges, want %d", len(s.Resp), len(bounds))
+				}
+				calls += s.Calls
+				for _, n := range s.Resp {
+					inRanges += n
+				}
+			}
+			return calls > 0
+		})
+		if inRanges != calls {
+			t.Errorf("histogram holds %d calls, calls = %d", inRanges, calls)
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		const n = 3
+		for range n {
+			if _, err := super.Exec(ctx, "SELECT 1/0 AS pgsm_it_error"); err == nil {
+				t.Fatal("division by zero succeeded")
+			}
+		}
+		eventually(t, func() bool {
+			errs, err := src.CompletedErrors(ctx, time.Time{}, time.Now().Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got int64
+			for _, e := range errs {
+				if e.SQLCode == "22012" {
+					got += e.Count
+				}
+			}
+			if got > n {
+				t.Fatalf("counted %d division-by-zero errors, want %d", got, n)
+			}
+			return got == n
 		})
 	})
 

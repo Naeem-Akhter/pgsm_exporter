@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,11 @@ type fakeSource struct {
 	// calls; once used up, the last one repeats.
 	nows        []time.Time
 	settingsErr error
+	// errBatches are returned by successive CompletedErrors calls (nil
+	// once used up); errRanges records their (after, upTo) arguments.
+	errBatches [][]ErrorStat
+	errRanges  [][2]time.Time
+	errsErr    error
 }
 
 func (f *fakeSource) Ping(context.Context) error                  { return f.pingErr }
@@ -47,10 +54,25 @@ func (f *fakeSource) BucketConfig(context.Context) (BucketConfig, error) {
 	}
 	return cfg, f.settingsErr
 }
+func (f *fakeSource) CompletedErrors(_ context.Context, after, upTo time.Time) ([]ErrorStat, error) {
+	f.errRanges = append(f.errRanges, [2]time.Time{after, upTo})
+	if f.errsErr != nil {
+		return nil, f.errsErr
+	}
+	if len(f.errBatches) == 0 {
+		return nil, nil
+	}
+	next := f.errBatches[0]
+	f.errBatches = f.errBatches[1:]
+	return next, nil
+}
+func (f *fakeSource) HistogramBounds(context.Context) ([]float64, error) {
+	return []float64{0.001, 0.01, math.Inf(1)}, nil
+}
 
 var (
 	quietLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	testConfig  = Config{TopN: 10, IdleTimeout: time.Hour, ScrapeTimeout: time.Second}
+	testConfig  = Config{TopN: 10, HistogramTopN: 10, ErrorsTopN: 10, IdleTimeout: time.Hour, ScrapeTimeout: time.Second}
 )
 
 // TestCollectStatus checks pg_up / pg_stat_monitor_installed. It is
@@ -206,5 +228,99 @@ func TestSettingsErrorSkipsRead(t *testing.T) {
 	}
 	if len(src.afters) != 0 {
 		t.Errorf("CompletedBuckets called %d times, want 0", len(src.afters))
+	}
+}
+
+// TestLatencyHistogram checks per-range counts become cumulative buckets,
+// add up across buckets, and are limited to the top HistogramTopN queries.
+func TestLatencyHistogram(t *testing.T) {
+	src := &fakeSource{
+		version: "2.4.1",
+		batches: [][]QueryStat{
+			{
+				{QueryID: 1, LastBucket: at(1), Calls: 4, ExecTimeMillis: 1000, Resp: []int64{2, 1, 1}},
+				{QueryID: 2, LastBucket: at(1), Calls: 1, ExecTimeMillis: 1, Resp: []int64{1, 0, 0}},
+			},
+			{{QueryID: 1, LastBucket: at(2), Calls: 2, ExecTimeMillis: 500, Resp: []int64{0, 2, 0}}},
+		},
+	}
+	cfg := testConfig
+	cfg.HistogramTopN = 1 // query 2 is cheaper, so it gets no histogram
+	c := New(src, cfg, quietLogger)
+
+	want := `
+# HELP pg_stat_monitor_query_latency_seconds Execution time per call, as pg_stat_monitor's histogram since the exporter started tracking the query.
+# TYPE pg_stat_monitor_query_latency_seconds histogram
+pg_stat_monitor_query_latency_seconds_bucket{datname="",queryid="1",username="",le="0.001"} 2
+pg_stat_monitor_query_latency_seconds_bucket{datname="",queryid="1",username="",le="0.01"} 5
+pg_stat_monitor_query_latency_seconds_bucket{datname="",queryid="1",username="",le="+Inf"} 6
+pg_stat_monitor_query_latency_seconds_sum{datname="",queryid="1",username=""} 1.5
+pg_stat_monitor_query_latency_seconds_count{datname="",queryid="1",username=""} 6
+`
+	testutil.CollectAndCount(c) // scrape 1
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), "pg_stat_monitor_query_latency_seconds"); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestErrors checks per-query error counters add up across scrapes, are
+// cut to ErrorsTopN, and that the all-queries total by SQLSTATE is not.
+func TestErrors(t *testing.T) {
+	src := &fakeSource{
+		version: "2.4.1",
+		batches: [][]QueryStat{
+			{{QueryID: 7, LastBucket: at(1), Calls: 3}, {QueryID: 8, LastBucket: at(1), Calls: 1}},
+			{{QueryID: 7, LastBucket: at(2), Calls: 2}},
+		},
+		errBatches: [][]ErrorStat{
+			{
+				{QueryID: 7, SQLCode: "22012", LastBucket: at(1), Count: 3},
+				{QueryID: 8, SQLCode: "42P01", LastBucket: at(1), Count: 1},
+			},
+			{{QueryID: 7, SQLCode: "22012", LastBucket: at(2), Count: 2}},
+		},
+	}
+	cfg := testConfig
+	cfg.ErrorsTopN = 1
+	c := New(src, cfg, quietLogger)
+
+	want := `
+# HELP pg_stat_monitor_errors_total Executions of any query that failed with ERROR or worse, by SQLSTATE, since the exporter started.
+# TYPE pg_stat_monitor_errors_total counter
+pg_stat_monitor_errors_total{sqlcode="22012"} 5
+pg_stat_monitor_errors_total{sqlcode="42P01"} 1
+# HELP pg_stat_monitor_query_errors_total Executions that failed with ERROR or worse, by SQLSTATE since the exporter started tracking the query.
+# TYPE pg_stat_monitor_query_errors_total counter
+pg_stat_monitor_query_errors_total{datname="",queryid="7",sqlcode="22012",username=""} 5
+# HELP pg_stat_monitor_tracked_query_errors (query, SQLSTATE) pairs the exporter holds error counts for (before the top-N cut).
+# TYPE pg_stat_monitor_tracked_query_errors gauge
+pg_stat_monitor_tracked_query_errors 2
+`
+	testutil.CollectAndCount(c) // scrape 1
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {
+		t.Error(err)
+	}
+	// The error reads covered exactly the buckets the stats reads did.
+	wantRanges := [][2]time.Time{{{}, at(1)}, {at(1), at(2)}}
+	if !slices.Equal(src.errRanges, wantRanges) {
+		t.Errorf("CompletedErrors ranges = %v, want %v", src.errRanges, wantRanges)
+	}
+}
+
+// TestErrorsReadFailure checks a failed error read adds nothing, so the
+// next scrape reads the same buckets again and nothing is counted twice.
+func TestErrorsReadFailure(t *testing.T) {
+	src := &fakeSource{
+		version: "2.4.1",
+		batches: [][]QueryStat{{{QueryID: 7, LastBucket: at(1), Calls: 3}}},
+		errsErr: errors.New("boom"),
+	}
+	c := New(src, testConfig, quietLogger)
+	testutil.CollectAndCount(c)
+	if n := len(c.totals.byQuery); n != 0 || !c.totals.lastBucket.IsZero() {
+		t.Errorf("after a failed error read: %d queries, lastBucket %v; want none", n, c.totals.lastBucket)
+	}
+	if got := testutil.ToFloat64(c.scrapeErrors.WithLabelValues(stageBuckets)); got != 1 {
+		t.Errorf("buckets errors = %v, want 1", got)
 	}
 }

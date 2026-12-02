@@ -49,6 +49,10 @@ func main() {
 		"Maximum time one scrape may spend querying PostgreSQL")
 	topN := flag.Int("pgsm.top-n", 50,
 		"Export per-query metrics for at most this many queries (caps label cardinality)")
+	histTopN := flag.Int("pgsm.histogram-top-n", 20,
+		"Export latency histograms for at most this many of the top queries (each adds about 24 series; 0 disables)")
+	errTopN := flag.Int("pgsm.errors-top-n", 20,
+		"Export per-query error counts for at most this many (query, SQLSTATE) pairs, ranked by failures")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	showVersion := flag.Bool("version", false, "Print version information and exit")
@@ -90,6 +94,8 @@ func main() {
 	reg.MustRegister(
 		collector.New(collector.PGSource{Pool: pool}, collector.Config{
 			TopN:          *topN,
+			HistogramTopN: *histTopN,
+			ErrorsTopN:    *errTopN,
 			IdleTimeout:   *idle,
 			ScrapeTimeout: *timeout,
 		}, logger),
