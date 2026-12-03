@@ -9,6 +9,7 @@ package module
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -197,4 +198,16 @@ func b2f(b bool) float64 {
 		return 1
 	}
 	return 0
+}
+
+// Err returns the first configuration error of an enabled module (one
+// implementing InitErr), so the exporter can refuse to start with it
+// rather than run without the module.
+func (c *Collector) Err() error {
+	for _, r := range c.mods {
+		if m, ok := r.module.(interface{ InitErr() error }); ok && m.InitErr() != nil {
+			return fmt.Errorf("module %s: %w", r.name, m.InitErr())
+		}
+	}
+	return nil
 }

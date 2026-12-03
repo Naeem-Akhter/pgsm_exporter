@@ -1,0 +1,52 @@
+# Example queries for the custom module:
+#   pgsm_exporter --collector.custom --collector.custom.config=custom-queries.yml
+#
+# Each query runs in a read-only transaction with its own statement
+# timeout. Label columns become labels (as text); metric columns must be
+# numeric, and rows where one is NULL are skipped. Metric names may not
+# use the exporter's own prefixes (pgsm_exporter_, pg_stat_monitor_, ...).
+queries:
+  - name: replication_slots
+    sql: |
+      SELECT slot_name, slot_type, active::int AS active,
+             pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes
+      FROM pg_replication_slots
+      WHERE NOT pg_is_in_recovery()
+    labels: [slot_name, slot_type]
+    metrics:
+      - column: retained_bytes
+        name: pg_replication_slot_retained_wal_bytes
+        help: WAL the slot keeps on disk; grows without bound if its consumer is gone.
+      - column: active
+        name: pg_replication_slot_active
+        help: Whether a consumer is connected to the slot.
+
+  - name: database_size
+    sql: SELECT datname, pg_database_size(datname) AS bytes FROM pg_database WHERE datallowconn
+    labels: [datname]
+    metrics:
+      - column: bytes
+        name: pg_database_size_bytes
+        help: Disk space used by the database.
+    max_series: 50
+
+  - name: oldest_transaction
+    sql: |
+      SELECT coalesce(max(extract(epoch FROM clock_timestamp() - xact_start)), 0) AS seconds
+      FROM pg_stat_activity
+      WHERE backend_type = 'client backend' AND xact_start IS NOT NULL
+    metrics:
+      - column: seconds
+        name: pg_oldest_transaction_age_seconds
+        help: Age of the oldest open client transaction; long ones block vacuum.
+
+  # Runs only where pg_stat_statements is created.
+  - name: statements_entries
+    requires_extension: pg_stat_statements
+    min_server_version: 140000
+    sql: SELECT count(*) AS entries FROM pg_stat_statements(false)
+    metrics:
+      - column: entries
+        name: pg_statements_entries
+        help: Entries currently in pg_stat_statements (compare with pg_stat_statements.max).
+    timeout: 1s

@@ -13,6 +13,13 @@ of the public interface.
   `queryid` as the pg_stat_monitor metrics, totals that survive resets
   and evictions, and `pg_stat_statements_dealloc`. The mixin's
   `querySource` setting points the dashboard and recording rules at it.
+- `custom` module (`--collector.custom`, `--collector.custom.config`):
+  metrics from your own SQL in a YAML file, each query read-only with its
+  own timeout, extension and version requirements and a series cap;
+  example in `docs/custom-queries.example.yml`. The exporter refuses to
+  start with an invalid file.
+- Helm chart 0.2.0: `modules.pgStatStatements` and `customQueries`
+  (stored in a ConfigMap; the pod restarts when it changes).
 
 ### Changed
 - Docs: when plan capture fills pg_stat_monitor's shared memory it stops

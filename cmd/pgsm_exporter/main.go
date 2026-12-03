@@ -120,9 +120,14 @@ func main() {
 		GroupBy:       fields,
 		GroupLimit:    *groupLimit,
 	}, logger)
+	mods := module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, *timeout)
+	if err := mods.Err(); err != nil {
+		logger.Error("invalid module configuration", "err", err)
+		os.Exit(1)
+	}
 	reg.MustRegister(
 		coll,
-		module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, *timeout),
+		mods,
 		// pgsm_exporter_build_info{version, revision, goversion, ...} 1
 		versioncollector.NewCollector(program),
 		collectors.NewGoCollector(),
