@@ -25,6 +25,8 @@ helm install pgsm pgsm_exporter/deploy/helm/pgsm-exporter \
 | `config.*` | see `values.yaml` | `topN`, `histogramTopN`, `errorsTopN`, `rankHalfLife`, `groupBy`, `queryAPI`, `scrapeTimeout` |
 | `modules.activity`, `modules.waitSampling`, `modules.pgStatStatements`, `modules.health` | `false` | [Optional modules](modules.md) |
 | `customQueries` | `{}` | [Custom SQL](modules.md#custom) in the module's YAML format; stored in a ConfigMap and enables `--collector.custom` |
+| `otlp.endpoint`, `otlp.interval` | `""`, `30s` | Also push over [OTLP](opentelemetry.md) |
+| `extraEnv` | `[]` | Extra environment variables, e.g. `OTEL_EXPORTER_OTLP_HEADERS` from a Secret |
 | `webConfigSecret` | `""` | Secret with `web.yml` for TLS and basic auth; probes switch to HTTPS |
 | `serviceMonitor.enabled`, `prometheusRule.enabled` | `false` | Prometheus Operator resources; the rule is the project's [alert rules](runbooks/index.md) |
 

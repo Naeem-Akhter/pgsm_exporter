@@ -25,6 +25,7 @@ import (
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/otlp"
 )
 
 // program is the name used in --version output and the build_info metric.
@@ -65,6 +66,10 @@ func main() {
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
 		"Serve /api/v1/queries: SQL text, plans and users of a queryid, as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
+	otlpEndpoint := flag.String("otlp.endpoint", os.Getenv("PGSM_EXPORTER_OTLP_ENDPOINT"),
+		"Also push metrics over OTLP/HTTP to this URL, e.g. http://otel-collector:4318/v1/metrics; headers and TLS follow the OTEL_EXPORTER_OTLP_* environment variables (env PGSM_EXPORTER_OTLP_ENDPOINT; empty disables)")
+	otlpInterval := flag.Duration("otlp.interval", 30*time.Second,
+		"How often to push over OTLP; keep it shorter than pgsm_bucket_time × pgsm_max_buckets")
 	// --collector.<name> for each optional module, plus its own options.
 	modules := module.RegisterFlags(flag.CommandLine)
 	showVersion := flag.Bool("version", false, "Print version information and exit")
@@ -133,6 +138,25 @@ func main() {
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
+
+	if *otlpEndpoint != "" {
+		stopOTLP, err := otlp.Start(context.Background(), otlp.Config{
+			Endpoint: *otlpEndpoint, Interval: *otlpInterval, Version: version.Version,
+		}, reg)
+		if err != nil {
+			logger.Error("cannot set up OTLP push", "endpoint", *otlpEndpoint, "err", err)
+			os.Exit(1)
+		}
+		logger.Info("pushing metrics over OTLP", "endpoint", *otlpEndpoint, "interval", *otlpInterval)
+		// Push once more on shutdown, so the last scrape's data is sent.
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := stopOTLP(ctx); err != nil {
+				logger.Error("final OTLP push failed", "err", err)
+			}
+		}()
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))

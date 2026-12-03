@@ -45,6 +45,16 @@ modules:
 #         metrics: [{column: bytes, name: pg_database_size_bytes}]
 customQueries: {}
 
+# Push metrics over OTLP/HTTP as well (see the OpenTelemetry docs page).
+# Put headers such as API keys in extraEnv from a Secret, e.g.
+# OTEL_EXPORTER_OTLP_HEADERS.
+otlp:
+  endpoint: ""   # e.g. http://otel-collector.observability:4318/v1/metrics
+  interval: 30s
+
+# Extra environment variables for the exporter container.
+extraEnv: []
+
 # Any other flags, appended as given.
 extraArgs: []
 

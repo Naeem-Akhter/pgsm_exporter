@@ -9,6 +9,8 @@ a container.
 | `--pg.dsn` | `PGSM_EXPORTER_DSN` | (required) | PostgreSQL connection string |
 | `--web.listen-address` | `PGSM_EXPORTER_LISTEN` | `:9188` | Address to serve `/metrics` on |
 | `--web.config.file` | `PGSM_EXPORTER_WEB_CONFIG` | (none) | TLS and basic auth settings; see [TLS and authentication](#tls-and-basic-auth) |
+| `--otlp.endpoint` | `PGSM_EXPORTER_OTLP_ENDPOINT` | (none) | Also push metrics over OTLP/HTTP to this URL; see [OpenTelemetry](opentelemetry.md) |
+| `--otlp.interval` | | `30s` | How often to push over OTLP |
 | `--scrape.timeout` | | `5s` | Maximum time one scrape may spend querying PostgreSQL |
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
