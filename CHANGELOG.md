@@ -5,6 +5,17 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Changed
+- Docs: when plan capture fills pg_stat_monitor's shared memory it stops
+  recording new entries, which is its expected behavior; the remedies
+  (normalized queries, a larger `pgsm_max`) are documented with
+  measurements, including that `pgsm_normalized_query` normalizes query
+  text but not plan text, at the top level and inside functions.
+- Demo: `pgsm_normalized_query = on`, so query text in the query API
+  shows `$1` instead of literal values.
+
 ## v0.4.0 (2026-12-03)
 
 ### Added

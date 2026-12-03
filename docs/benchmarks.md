@@ -36,24 +36,67 @@ What this says:
 - A laptop running Docker is a noisy place to benchmark; treat
   differences under ±5% as noise.
 
-### Plan capture fills pg_stat_monitor's memory
+### Plan capture and pg_stat_monitor's shared memory
 
 The same run with `pgsm_enable_query_plan = on` reported 180,282 TPS,
-faster than no extension at all. It is not faster: pg_stat_monitor stores
-a separate entry for every distinct plan text, and the plan text includes
-constants (`Index Cond: (aid = 42)`). pgbench sends a new literal on every
-call, so the hash table filled within seconds, pg_stat_monitor logged
+faster than no extension at all. That is pg_stat_monitor's expected
+behavior when its shared memory is full, not a speed-up: it stores a
+separate entry for every distinct plan text, the plan text includes
+constants (`Index Cond: (aid = 42)`), and pgbench sends a new literal on
+every call. The hash table filled within seconds, pg_stat_monitor logged
 
 > Hash table is out of memory and can no longer store queries!
 
-and stopped recording until its buckets rotated. That run was dropped
-from the script.
+and, as designed, stopped recording new entries until its buckets
+rotated. That run was dropped from the script, because it no longer
+measures the same work.
 
-If you enable plan capture, prefer applications that use prepared
-statements (their plans show `$1`, not the value), watch the PostgreSQL
-log for that warning, and size `pg_stat_monitor.pgsm_max` with headroom.
+Know this before enabling plan capture. The remedies are the ones
+pg_stat_monitor gives: normalize the queries, or give it more shared
+memory (`pg_stat_monitor.pgsm_max`, in MB, restart needed), and watch
+the PostgreSQL log for that warning.
+
+**What helps, and what does not** (pgbench select-only, 4 clients,
+10 s, plan capture on, pg_stat_monitor 2.4.1):
+
+| Setting | Entries for the one query | Calls recorded | Hash table full? |
+|---|---:|---:|---|
+| Literal values | 74,190 | 190,074 | Yes |
+| Literal values, `pgsm_normalized_query = on` | 74,190 | 189,088 | Yes |
+| Prepared statements (`pgbench -M prepared`) | 21 | 934,470 | No |
+
+So "normalize the queries" has to happen in the application for plan
+capture: `pg_stat_monitor.pgsm_normalized_query = on` replaces
+constants in the *query text* with `$1`, but not in the *plan text*, so
+on its own it does not stop the growth. Parameterized (prepared)
+statements do: after five custom plans per connection, PostgreSQL
+switches to a generic plan whose text says `$1`. For applications that
+send literal values, size `pgsm_max` with plenty of headroom for the
+number of distinct plans per bucket, or leave plan capture off.
+
+The same holds for statements inside functions. With
+`pgsm_normalized_query = on`, `pgsm_track = all` and plan capture on,
+30 calls of each of these gave:
+
+| Statement | Top level | Query text in pg_stat_monitor | Entries (plans) |
+|---|---|---|---:|
+| `SELECT v FROM t WHERE id = 1` … `= 30` | yes | `SELECT v FROM t WHERE id = $1` | 30 |
+| `EXECUTE format('… id = %s', x)` in PL/pgSQL (literal in the text) | no | `SELECT v FROM t WHERE id = $1` | 30 |
+| `SELECT v INTO r FROM t WHERE id = x` in PL/pgSQL (static SQL) | no | `SELECT v FROM t WHERE id = x` | 6 |
+
+Query text is normalized at both levels; plan text keeps the constant
+at both levels. What decides the number of entries is whether the value
+reaches the planner as a literal or as a parameter: PL/pgSQL's static
+SQL passes variables as parameters and caches the plan (five custom
+plans, then a generic one), like a prepared statement.
+
+`pgsm_normalized_query = on` is still worth turning on for another
+reason: the [query API](query-api.md) then shows `$1` instead of the
+application's literal values.
+
 pgsm_exporter's plan-change metrics fingerprint plans without constants,
-so they stay correct; the memory pressure is pg_stat_monitor's.
+so they stay correct either way; the memory pressure is
+pg_stat_monitor's.
 
 ## Exporter cost per scrape
 

@@ -376,13 +376,17 @@ increase(pg_stat_monitor_query_plan_changes_total[1h]) > 0
 ```
 
 Plan capture stores each plan's text in pg_stat_monitor's shared memory,
-one entry per distinct text, and the text includes constants. With
-literal values (no prepared statements) on a busy server this can fill
-pg_stat_monitor's hash table within seconds, after which it stops
-recording ("Hash table is out of memory" in the PostgreSQL log); see
-[Benchmarks](https://naeem-akhter.github.io/pgsm_exporter/benchmarks/).
-Prefer it for applications using prepared statements, and size
-`pg_stat_monitor.pgsm_max` with headroom. The `PgStatMonitorPlanChangeSlower` alert in
+one entry per distinct text, and the text includes constants. When that
+memory is full, pg_stat_monitor stops recording new entries until its
+buckets rotate and logs "Hash table is out of memory"; that is its
+expected behavior, so size for it. With literal values on a busy server
+it can happen within seconds. The remedies: normalize the queries
+(parameterized or prepared statements, whose generic plans show `$1`;
+`pgsm_normalized_query = on` normalizes query text but not plan text),
+or give pg_stat_monitor more shared memory with
+`pg_stat_monitor.pgsm_max`. See
+[Benchmarks](https://naeem-akhter.github.io/pgsm_exporter/benchmarks/)
+for the measurements. The `PgStatMonitorPlanChangeSlower` alert in
 [docs/alerts.yml](docs/alerts.yml) fires when a plan change comes with a
 latency regression.
 
