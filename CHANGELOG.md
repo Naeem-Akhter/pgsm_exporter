@@ -24,7 +24,11 @@ of the public interface.
   lag, autovacuum, dead tuples) and the `PgTransactionIDWraparoundRisk`
   and `PgConnectionsNearMax` alerts. The custom example's metrics now use
   a `custom_` prefix.
-- Helm chart 0.2.0: `modules.pgStatStatements`, `modules.health` and `customQueries`
+- OTLP push (`--otlp.endpoint`, `--otlp.interval`): the same metrics,
+  pushed over OTLP/HTTP through the OpenTelemetry Prometheus bridge, with
+  histograms as OTLP histograms; `OTEL_EXPORTER_OTLP_*` variables apply.
+  Example Collector config in `docker/otel/collector.yml`.
+- Helm chart 0.2.0: `modules.pgStatStatements`, `modules.health`, `customQueries` and `otlp`
   (stored in a ConfigMap; the pod restarts when it changes).
 
 ### Changed

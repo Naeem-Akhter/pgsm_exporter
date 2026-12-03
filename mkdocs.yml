@@ -43,6 +43,7 @@ nav:
   - Query API: query-api.md
   - Optional modules: modules.md
   - Kubernetes: kubernetes.md
+  - OpenTelemetry: opentelemetry.md
   - Alerts and runbooks: runbooks/index.md
   - Monitoring mixin: mixin.md
   - Running next to PMM: pmm.md

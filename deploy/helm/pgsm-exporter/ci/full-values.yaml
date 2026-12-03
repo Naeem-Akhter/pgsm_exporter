@@ -17,3 +17,8 @@ customQueries:
 webConfigSecret: pgsm-web
 serviceMonitor: {enabled: true}
 prometheusRule: {enabled: true}
+otlp:
+  endpoint: http://otel-collector:4318/v1/metrics
+extraEnv:
+  - name: OTEL_RESOURCE_ATTRIBUTES
+    value: deployment.environment=ci

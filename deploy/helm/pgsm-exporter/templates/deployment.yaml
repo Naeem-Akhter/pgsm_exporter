@@ -68,6 +68,10 @@ spec:
             {{- if .Values.webConfigSecret }}
             - --web.config.file=/etc/pgsm-exporter/web/web.yml
             {{- end }}
+            {{- if .Values.otlp.endpoint }}
+            - --otlp.endpoint={{ .Values.otlp.endpoint }}
+            - --otlp.interval={{ .Values.otlp.interval }}
+            {{- end }}
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
@@ -77,6 +81,9 @@ spec:
                 secretKeyRef:
                   name: {{ include "pgsm-exporter.secretName" . }}
                   key: {{ .Values.database.dsnKey }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - name: metrics
               containerPort: 9188

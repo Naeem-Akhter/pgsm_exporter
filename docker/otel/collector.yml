@@ -1,0 +1,18 @@
+# Demo OpenTelemetry Collector: receives pgsm_exporter's OTLP push and
+# prints a summary of each batch (docker compose --profile otel logs otel-collector).
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+exporters:
+  debug:
+    verbosity: basic
+processors:
+  batch: {}
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
