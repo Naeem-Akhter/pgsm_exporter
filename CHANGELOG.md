@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased
+## v0.5.0 (2026-12-03)
 
 ### Added
 - `pg_stat_statements` module (`--collector.pg_stat_statements`):
