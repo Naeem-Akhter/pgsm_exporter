@@ -44,7 +44,8 @@ exporter.
 
 ## Security
 
-Query text and plans can contain literal values from the application
-unless `pg_stat_monitor.pgsm_normalized_query` is on. Protect the exporter
+Query text can contain literal values from the application unless
+`pg_stat_monitor.pgsm_normalized_query` is on (recommended). Plans can
+contain them either way: that setting does not normalize plan text. Protect the exporter
 with `--web.config.file`, or turn the API off with `--web.query-api=false`.
 Responses carry `Cache-Control: no-store`.

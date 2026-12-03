@@ -19,9 +19,15 @@ services:
       - pg_stat_monitor.pgsm_histogram_max=10000
       - -c
       - pg_stat_monitor.pgsm_histogram_buckets=50
-      # Record each statement's plan, for the plan-change metrics.
+      # Record each statement's plan, for the plan-change metrics. Fine
+      # at this workload's 20 transactions/s; see docs/benchmarks.md
+      # before enabling it on a busy server with literal-value queries.
       - -c
       - pg_stat_monitor.pgsm_enable_query_plan=on
+      # Show $1 instead of literal values in query text (and so in the
+      # query API). It does not normalize plan text.
+      - -c
+      - pg_stat_monitor.pgsm_normalized_query=on
       # Keep sqlcommenter tags, for the workload metrics by route.
       - -c
       - pg_stat_monitor.pgsm_extract_comments=on
