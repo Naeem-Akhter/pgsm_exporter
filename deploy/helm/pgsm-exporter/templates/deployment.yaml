@@ -55,6 +55,9 @@ spec:
             {{- if .Values.modules.waitSampling }}
             - --collector.wait_sampling
             {{- end }}
+            {{- if .Values.modules.health }}
+            - --collector.health
+            {{- end }}
             {{- if .Values.modules.pgStatStatements }}
             - --collector.pg_stat_statements
             {{- end }}

@@ -103,3 +103,28 @@ tests:
           - labels: 'pgsm:query_latency_seconds:p50_5m{instance="db1",datname="app",username="u",queryid="7"}'
             value: 0.0005
 
+  # Health module alerts.
+  - interval: 1m
+    input_series:
+      - series: pg_database_frozen_xid_age{instance="db1",datname="app"}
+        values: 1100000000x40
+      - series: pg_connections{instance="db1"}
+        values: 95x20
+      - series: pg_connections_max{instance="db1"}
+        values: 100x20
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: PgTransactionIDWraparoundRisk
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1, datname: app}
+            exp_annotations:
+              runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgtransactionidwraparoundrisk
+              summary: Database app on db1 has unfrozen transaction IDs 1.1G old
+      - eval_time: 15m
+        alertname: PgConnectionsNearMax
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1}
+            exp_annotations:
+              runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgconnectionsnearmax
+              summary: 95% of max_connections in use on db1
+
