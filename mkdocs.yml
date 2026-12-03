@@ -46,5 +46,6 @@ nav:
   - Alerts and runbooks: runbooks/index.md
   - Monitoring mixin: mixin.md
   - Running next to PMM: pmm.md
+  - Benchmarks: benchmarks.md
   - Compared with other tools: comparison.md
   - Contributing: contributing.md

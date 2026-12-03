@@ -62,6 +62,12 @@ plan. The exporter fingerprints the plan text with numbers and quoted
 strings removed instead, picks the plan with the most calls in each
 bucket, and counts a change when it differs from the previous bucket's.
 
+!!! warning
+    pg_stat_monitor stores one entry per distinct plan text, constants
+    included. Applications sending literal values instead of prepared
+    statements can fill its hash table quickly; see
+    [Benchmarks](benchmarks.md#plan-capture-fills-pg_stat_monitors-memory).
+
 ## Workload attribution
 
 ORMs using [sqlcommenter](https://google.github.io/sqlcommenter/) append

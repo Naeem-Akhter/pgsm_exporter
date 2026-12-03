@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -16,6 +17,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+)
+
+// Versions under test. CI's compatibility matrix sets these; the
+// defaults are the Dockerfile's.
+var (
+	pgMajor     = os.Getenv("PGSM_TEST_PG_MAJOR")
+	pgsmVersion = os.Getenv("PGSM_TEST_PGSM_VERSION")
 )
 
 // Start builds and starts the docker/postgres image with pg_stat_monitor
@@ -35,14 +43,26 @@ func Start(t *testing.T, args ...string) string {
 	for _, a := range args {
 		cmd = append(cmd, "-c", a)
 	}
+	// One image per version pair; a fixed name plus KeepImage reuses it
+	// across runs instead of leaving a new randomly named one each time.
+	tag := "latest"
+	buildArgs := map[string]*string{}
+	if pgMajor != "" || pgsmVersion != "" {
+		tag = fmt.Sprintf("pg%s-pgsm%s", pgMajor, pgsmVersion)
+	}
+	if pgMajor != "" {
+		buildArgs["PG_MAJOR"] = &pgMajor
+	}
+	if pgsmVersion != "" {
+		buildArgs["PGSM_VERSION"] = &pgsmVersion
+	}
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			FromDockerfile: testcontainers.FromDockerfile{
-				Context: buildDir,
-				// A fixed name plus KeepImage reuses one image across runs
-				// instead of leaving a new randomly named one each time.
+				Context:   buildDir,
+				BuildArgs: buildArgs,
 				Repo:      "pgsm-exporter-it-postgres",
-				Tag:       "latest",
+				Tag:       tag,
 				KeepImage: true,
 			},
 			Env:          map[string]string{"POSTGRES_PASSWORD": "postgres"},

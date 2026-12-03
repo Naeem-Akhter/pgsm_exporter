@@ -27,7 +27,14 @@ of the public interface.
   variable; CI checks generated files are current. Guide for running
   next to PMM.
 
+- Compatibility matrix in CI: integration tests on PostgreSQL 14 to 18
+  with pg_stat_monitor 2.4.1, and on 17 with 2.3.2 and 2.2.0.
+- Overhead benchmark (`bench/overhead.sh`) and a Go benchmark of the
+  exporter's own scrape cost, with results in the docs.
+
 ### Changed
+- The query API reads the command type from any retained row that has
+  it, since some pg_stat_monitor rows leave it empty.
 - Alert annotations now point to the query API, and
   `PgStatMonitorPlanChangeSlower`'s summary says "rose 2x" (the factor is
   configurable).
