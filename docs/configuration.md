@@ -15,7 +15,7 @@ a container.
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
-| `--web.query-api` | | `true` | Serve the [query API](query-api.md) on `/api/v1/queries` |
+| `--web.query-api` | | `true` | Serve the [query API](query-api.md) on `/api/v1/queries` and the [snapshot report](advisors.md) on `/api/v1/report` |
 | `--web.mcp` | | `false` | Serve a read-only [MCP server](mcp.md) on `/mcp` for AI assistants |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](how-it-works.md#workload-attribution) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |

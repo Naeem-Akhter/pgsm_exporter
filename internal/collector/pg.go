@@ -99,9 +99,10 @@ func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]Quer
 	return stats, rows.Err()
 }
 
-// bucketConfigSQL reads the bucket settings and whether plans and SQL
+// bucketConfigSQL reads the bucket settings, whether plans and SQL
 // comments are captured (pgsm_enable_query_plan, pgsm_extract_comments;
-// any session may change those two). Both are set at server start
+// any session may change those two) and whether query text is normalized
+// (pgsm_normalized_query). Both are set at server start
 // (they size shared memory), and any role may read them. pg_settings gives
 // the bare number in the setting's base unit (seconds for the bucket
 // time); current_setting() would format it with a unit, e.g. "1min".
@@ -110,16 +111,18 @@ SELECT max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_bucket_time'
        max(setting::int) FILTER (WHERE name = 'pg_stat_monitor.pgsm_max_buckets'),
        coalesce(bool_or(setting = 'on') FILTER (WHERE name = 'pg_stat_monitor.pgsm_enable_query_plan'), false),
        coalesce(bool_or(setting = 'on') FILTER (WHERE name = 'pg_stat_monitor.pgsm_extract_comments'), false),
+       coalesce(bool_or(setting = 'on') FILTER (WHERE name = 'pg_stat_monitor.pgsm_normalized_query'), false),
        statement_timestamp()
 FROM pg_settings
 WHERE name IN ('pg_stat_monitor.pgsm_bucket_time', 'pg_stat_monitor.pgsm_max_buckets',
-               'pg_stat_monitor.pgsm_enable_query_plan', 'pg_stat_monitor.pgsm_extract_comments')`
+               'pg_stat_monitor.pgsm_enable_query_plan', 'pg_stat_monitor.pgsm_extract_comments',
+               'pg_stat_monitor.pgsm_normalized_query')`
 
 // BucketConfig runs bucketConfigSQL; see Source for the contract.
 func (s PGSource) BucketConfig(ctx context.Context) (BucketConfig, error) {
 	var seconds int
 	var cfg BucketConfig
-	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.PlanCapture, &cfg.CommentsCapture, &cfg.Now)
+	err := s.Pool.QueryRow(ctx, bucketConfigSQL).Scan(&seconds, &cfg.MaxBuckets, &cfg.PlanCapture, &cfg.CommentsCapture, &cfg.NormalizedQuery, &cfg.Now)
 	cfg.Duration = time.Duration(seconds) * time.Second
 	return cfg, err
 }

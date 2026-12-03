@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/advisor"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 )
 
@@ -22,10 +24,11 @@ type Lookup interface {
 	QueryInfo(ctx context.Context, queryID int64) (collector.QueryInfo, bool, error)
 }
 
-// Tracker lists the queries the exporter tracks; *collector.Collector
-// implements it.
+// Tracker lists the queries the exporter tracks and copies its state;
+// *collector.Collector implements it.
 type Tracker interface {
 	TopQueries(n int) []collector.TrackedQuery
+	Snapshot(n int) collector.Snapshot
 }
 
 // Errors from Queries.Get.
@@ -58,6 +61,13 @@ func NewQueries(lookup Lookup, tracker Tracker, timeout time.Duration, logger *s
 // metrics.
 func (q *Queries) Top(n int) []collector.TrackedQuery { return q.tracker.TopQueries(n) }
 
+// Report returns the snapshot report: the top queries and the advisors'
+// findings. The sequential-scan advisor looks up a few plans, each within
+// the lookup timeout.
+func (q *Queries) Report(ctx context.Context) advisor.Report {
+	return advisor.Build(ctx, q.tracker.Snapshot(advisor.Scope), q, time.Now())
+}
+
 // Get looks one queryid up in pg_stat_monitor. When pg_stat_monitor no
 // longer retains it, or cannot be read, the answer comes from the cache of
 // earlier lookups and cached is true. The error is ErrNotFound or
@@ -89,6 +99,8 @@ func (q *Queries) Get(ctx context.Context, id int64) (info collector.QueryInfo, 
 //
 //	GET /api/v1/queries            the tracked queries, most load first
 //	GET /api/v1/queries/{queryid}  text, plan and users of one query
+//	GET /api/v1/report             snapshot report with advisor findings;
+//	                               ?format=markdown for Markdown
 type Handler struct {
 	queries *Queries
 	mux     *http.ServeMux
@@ -99,6 +111,7 @@ func New(queries *Queries) *Handler {
 	h := &Handler{queries: queries, mux: http.NewServeMux()}
 	h.mux.HandleFunc("GET /api/v1/queries", h.list)
 	h.mux.HandleFunc("GET /api/v1/queries/{queryid}", h.query)
+	h.mux.HandleFunc("GET /api/v1/report", h.report)
 	return h
 }
 
@@ -145,6 +158,20 @@ func (h *Handler) query(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 	default:
 		writeJSON(w, http.StatusOK, ToJSON(info, cached))
+	}
+}
+
+func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
+	rep := h.queries.Report(r.Context())
+	switch f := r.URL.Query().Get("format"); f {
+	case "", "json":
+		writeJSON(w, http.StatusOK, rep)
+	case "markdown", "md":
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, rep.Markdown())
+	default:
+		writeError(w, http.StatusBadRequest, "format must be json or markdown")
 	}
 }
 

@@ -157,7 +157,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
-| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` |
+| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` and the [snapshot report](#advisors-and-snapshot-report) on `/api/v1/report` |
 | `--web.mcp` | | `false` | Serve a read-only [MCP server](#mcp-server-for-ai-assistants) on `/mcp` |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
@@ -436,12 +436,26 @@ Query text and plans can contain literal values from the application
 protected by the same TLS and basic auth as `/metrics`
 (`--web.config.file`). Turn it off with `--web.query-api=false`.
 
+### Advisors and snapshot report
+
+`/api/v1/report` sums up the workload and runs rule-based advisors over
+it: sequential scans with a filter on hot queries (from the captured
+plan), cache misses, slow latency tails, frequent errors, unstable
+plans, a single dominant query, and pg_stat_monitor settings that limit
+what can be seen. Each finding carries the evidence and what to check.
+
+```bash
+curl -s 'localhost:9188/api/v1/report?format=markdown'   # or JSON without ?format
+```
+
+Thresholds and details: [Advisors and snapshot report](https://naeem-akhter.github.io/pgsm_exporter/advisors/).
+
 ### MCP server for AI assistants
 
 With `--web.mcp`, the exporter also serves the same data over the
 [Model Context Protocol](https://modelcontextprotocol.io) on `/mcp`, so
 an assistant such as Claude, Copilot or Cursor can answer "what got slow
-in the last hour, and why?" from your database's own statistics. Three
+in the last hour, and why?" from your database's own statistics. Four
 read-only tools:
 
 | Tool | Answers |
@@ -449,6 +463,7 @@ read-only tools:
 | `top_queries` | Which queries use the most execution time (calls, total and mean time, plan changes) |
 | `plan_changes` | Which queries changed execution plan, most changes first |
 | `get_query` | SQL text, plan, relations, users and applications behind a `queryid` |
+| `snapshot_report` | The [snapshot report](#advisors-and-snapshot-report) with advisor findings |
 
 ```bash
 claude mcp add --transport http pgsm http://localhost:9188/mcp

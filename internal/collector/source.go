@@ -48,6 +48,7 @@ type BucketConfig struct {
 	MaxBuckets      int           // pg_stat_monitor.pgsm_max_buckets
 	PlanCapture     bool          // pg_stat_monitor.pgsm_enable_query_plan
 	CommentsCapture bool          // pg_stat_monitor.pgsm_extract_comments
+	NormalizedQuery bool          // pg_stat_monitor.pgsm_normalized_query
 	Now             time.Time     // the database's clock when the settings were read
 }
 

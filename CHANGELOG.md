@@ -14,6 +14,14 @@ of the public interface.
   investigate slow queries and plan changes. Stateless Streamable HTTP,
   behind the same TLS and basic auth as `/metrics`; cross-site browser
   requests are refused.
+- Advisors and snapshot report: `/api/v1/report` (JSON, or Markdown with
+  `?format=markdown`) and the `snapshot_report` MCP tool. Rule-based
+  findings with evidence and advice: sequential scans with a filter on
+  hot queries (from the captured plan), cache misses, slow latency tails,
+  frequent errors, unstable plans, a dominant query, missed buckets, and
+  pg_stat_monitor settings (`pgsm_normalized_query`,
+  `pgsm_enable_query_plan`).
+- Demo workload: a filtered scan on an unindexed column (`search.sql`).
 - Helm chart 0.3.0: `config.mcp`.
 
 ## v0.5.0 (2026-12-03)

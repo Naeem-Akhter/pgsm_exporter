@@ -30,12 +30,17 @@ const maxPlanShapes = 64
 // \b anchors keep digits inside names such as "orders_2026_idx" intact.
 var planConstant = regexp.MustCompile(`'(?:[^']|'')*'|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b`)
 
+// StripConstants replaces quoted strings and numbers in a plan or plan
+// fragment with "?", so the text can be shown without the application's
+// literal values.
+func StripConstants(s string) string { return planConstant.ReplaceAllString(s, "?") }
+
 // planShape returns a fingerprint of a plan that ignores constants, so
 // two executions with the same plan but different parameter values get
 // the same shape.
 func planShape(plan string) uint64 {
 	h := fnv.New64a()
-	h.Write([]byte(planConstant.ReplaceAllString(plan, "?")))
+	h.Write([]byte(StripConstants(plan)))
 	return h.Sum64()
 }
 

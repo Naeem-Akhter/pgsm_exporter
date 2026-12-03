@@ -66,7 +66,7 @@ func main() {
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
-		"Serve /api/v1/queries: SQL text, plans and users of a queryid, as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
+		"Serve /api/v1/queries (SQL text, plans and users of a queryid) and /api/v1/report (snapshot report with advisor findings), as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
 	mcpOn := flag.Bool("web.mcp", false,
 		"Serve /mcp: a read-only Model Context Protocol server, so an AI assistant can ask for the top queries, plan changes and the SQL behind a queryid. Same data and protection as --web.query-api")
 	otlpEndpoint := flag.String("otlp.endpoint", os.Getenv("PGSM_EXPORTER_OTLP_ENDPOINT"),
@@ -176,7 +176,9 @@ func main() {
 	queries := api.NewQueries(src, coll, *timeout, logger)
 	if *queryAPI {
 		mux.Handle("/api/v1/", api.New(queries))
-		links = append(links, web.LandingLinks{Address: "api/v1/queries", Text: "Tracked queries (JSON)"})
+		links = append(links,
+			web.LandingLinks{Address: "api/v1/queries", Text: "Tracked queries (JSON)"},
+			web.LandingLinks{Address: "api/v1/report?format=markdown", Text: "Snapshot report with advisor findings"})
 	}
 	if *mcpOn {
 		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(queries, version.Version)))
