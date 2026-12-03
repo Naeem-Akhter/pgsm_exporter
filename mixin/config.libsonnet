@@ -5,6 +5,12 @@
     // scrapes pgsm_exporter.
     pgsmSelector: '',
 
+    // Where per-query counters come from: 'pg_stat_monitor' (the core)
+    // or 'pg_stat_statements' (--collector.pg_stat_statements). Both
+    // export the same suffixes and labels under their own prefix; latency
+    // histograms, errors and plan changes exist only with pg_stat_monitor.
+    querySource: 'pg_stat_monitor',
+
     // Labels that identify one PostgreSQL instance in your setup.
     instanceLabels: 'instance',
 

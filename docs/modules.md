@@ -116,3 +116,44 @@ increase to its own totals (the first read only sets the baseline), so a
 reset does not reset the exported counters, and history from before the
 exporter started does not appear as a spike. Queries without new samples
 for an hour are dropped from memory.
+
+## pg_stat_statements
+
+For servers where pg_stat_monitor is not available (most managed
+services offer only pg_stat_statements), or next to it.
+
+```ini
+shared_preload_libraries = 'pg_stat_statements'   # or 'pg_stat_monitor,pg_stat_statements'
+```
+
+```sql
+CREATE EXTENSION pg_stat_statements;
+```
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `pg_stat_statements_query_calls_total` | `datname`, `username`, `queryid` | Executions; the top `--collector.pg_stat_statements.top-n` (50) queries by execution time |
+| `pg_stat_statements_query_exec_time_seconds_total` | same | Execution time |
+| `pg_stat_statements_query_rows_total` | same | Rows returned or affected |
+| `pg_stat_statements_query_shared_blks_hit_total`, `_read_total` | same | Shared buffer hits and reads |
+| `pg_stat_statements_tracked_queries` | | Queries held in memory before the top-N cut |
+| `pg_stat_statements_dealloc` | | Entries evicted because `pg_stat_statements.max` was reached; rising means it is too small |
+| `pg_stat_statements_stats_reset_timestamp_seconds` | | Last full `pg_stat_statements_reset()` |
+
+**Same shape as the core.** The metrics have the suffixes and labels of
+`pg_stat_monitor_query_*`, and the same `queryid`: both extensions use
+PostgreSQL's `query_id`, which an integration test checks. With
+`querySource: 'pg_stat_statements'` in the [mixin](mixin.md), the
+dashboard's counter panels and the `pgsm:query_exec_time_seconds:rate5m`
+rule read them instead. Latency percentiles, errors by SQLSTATE, plan
+changes and workload attribution exist only in pg_stat_monitor.
+
+**Counters.** pg_stat_statements' counters are cumulative, but they drop
+when someone calls `pg_stat_statements_reset()` and when an entry is
+evicted and later comes back. The module adds each entry's increase to
+its own totals: the first read only sets the baseline, a full reset
+(`stats_reset` changed) or an entry whose calls went down counts all of
+its current values as new. So `rate()` stays correct across both.
+Statements nested in functions are summed with their top-level entry.
+The module reads `pg_stat_statements(false)`, without query text, which
+is cheaper and needs only `pg_read_all_stats`.
