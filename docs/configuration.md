@@ -16,6 +16,7 @@ a container.
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
 | `--web.query-api` | | `true` | Serve the [query API](query-api.md) on `/api/v1/queries` |
+| `--web.mcp` | | `false` | Serve a read-only [MCP server](mcp.md) on `/mcp` for AI assistants |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](how-it-works.md#workload-attribution) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](how-it-works.md#which-queries-are-exported). `0` ranks by total time |
@@ -32,7 +33,7 @@ a container.
 
 `--web.config.file` takes a Prometheus
 [exporter-toolkit web configuration](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md).
-It protects `/metrics` and the [query API](query-api.md) alike, and is
+It protects `/metrics`, the [query API](query-api.md) and [MCP](mcp.md) alike, and is
 reread on each connection, so certificates rotate without a restart.
 
 ```yaml

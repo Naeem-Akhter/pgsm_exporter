@@ -26,6 +26,8 @@ config:
   # e.g. "application_name,comment.route"; empty disables workload metrics.
   groupBy: ""
   queryAPI: true
+  # Serve /mcp, a read-only MCP server for AI assistants (same data as the query API).
+  mcp: false
 
 # Optional modules (--collector.<name>).
 modules:

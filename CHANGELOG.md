@@ -5,6 +5,17 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Added
+- MCP server (`--web.mcp`, off by default): `/mcp` serves the tracked
+  queries over the Model Context Protocol with three read-only tools,
+  `top_queries`, `plan_changes` and `get_query`, so AI assistants can
+  investigate slow queries and plan changes. Stateless Streamable HTTP,
+  behind the same TLS and basic auth as `/metrics`; cross-site browser
+  requests are refused.
+- Helm chart 0.3.0: `config.mcp`.
+
 ## v0.5.0 (2026-12-03)
 
 ### Added

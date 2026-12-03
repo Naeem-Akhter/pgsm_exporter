@@ -41,6 +41,7 @@ nav:
   - Metrics: metrics.md
   - How it works: how-it-works.md
   - Query API: query-api.md
+  - MCP server: mcp.md
   - Optional modules: modules.md
   - Kubernetes: kubernetes.md
   - OpenTelemetry: opentelemetry.md
