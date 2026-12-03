@@ -92,8 +92,8 @@ func TestIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		// startPostgres sets 1-second buckets; 10 is the default count.
-		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.PlanCapture || cfg.CommentsCapture || cfg.Now.IsZero() {
-			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets, no plan or comment capture and a time", cfg)
+		if cfg.Duration != time.Second || cfg.MaxBuckets != 10 || cfg.PlanCapture || cfg.CommentsCapture || cfg.NormalizedQuery || cfg.Now.IsZero() {
+			t.Errorf("BucketConfig = %+v, want 1s, 10 buckets, no plan or comment capture, no normalization and a time", cfg)
 		}
 	})
 

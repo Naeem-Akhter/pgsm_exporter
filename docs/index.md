@@ -14,6 +14,7 @@ pgsm_exporter turns it into Prometheus metrics with bounded cardinality:
 | Did this query change plan right before it got slower? | `query_plan` | `pg_stat_monitor_query_plan_changes_total` |
 | Which service or route causes the load? | `application_name`, sqlcommenter `comments` | `pg_stat_monitor_workload_*` |
 | What is the SQL behind this `queryid`? | `query`, `relations` | [Query API](query-api.md) |
+| What should I look at first? | all of the above | [Advisors and snapshot report](advisors.md) |
 
 It runs next to a general exporter such as
 [postgres_exporter](https://github.com/prometheus-community/postgres_exporter),

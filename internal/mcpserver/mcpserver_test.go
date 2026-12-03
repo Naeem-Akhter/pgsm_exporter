@@ -33,6 +33,14 @@ func (f *fakeLookup) QueryInfo(_ context.Context, id int64) (collector.QueryInfo
 
 type fakeTracker []collector.TrackedQuery
 
+// Snapshot returns a pg_stat_monitor 2.4.1 snapshot with the default
+// settings, normalization on, and no queries.
+func (f fakeTracker) Snapshot(int) collector.Snapshot {
+	return collector.Snapshot{Version: "2.4.1",
+		Settings:        collector.BucketConfig{Duration: time.Minute, MaxBuckets: 10, NormalizedQuery: true},
+		ErrorsBySQLCode: map[string]int64{"57014": 2}}
+}
+
 func (f fakeTracker) TopQueries(n int) []collector.TrackedQuery {
 	if n < len(f) {
 		return f[:n]
@@ -164,7 +172,7 @@ func TestToolsAreReadOnly(t *testing.T) {
 			t.Errorf("%s: no output schema", tool.Name)
 		}
 	}
-	if got := strings.Join(names, ","); got != "get_query,plan_changes,top_queries" {
+	if got := strings.Join(names, ","); got != "get_query,plan_changes,snapshot_report,top_queries" {
 		t.Errorf("tools = %s", got)
 	}
 }
@@ -222,5 +230,20 @@ func TestHTTP(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("non-loopback Host on loopback: %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestSnapshotReport(t *testing.T) {
+	cs := session(t, &fakeLookup{})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "snapshot_report"})
+	if err != nil || res.IsError {
+		t.Fatalf("snapshot_report: %v %+v", err, res)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; !strings.HasPrefix(text, "# pg_stat_monitor snapshot report") {
+		t.Errorf("text content is not the Markdown report: %.80q", text)
+	}
+	b, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(b), `"pg_stat_monitor_version":"2.4.1"`) {
+		t.Errorf("structured content: %s", b)
 	}
 }

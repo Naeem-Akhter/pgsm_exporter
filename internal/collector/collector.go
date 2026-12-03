@@ -55,6 +55,11 @@ type Collector struct {
 
 	// missed must survive between scrapes, like scrapeErrors.
 	missed prometheus.Counter
+	// missedTotal mirrors missed, for Snapshot.
+	missedTotal int64
+	// version and settings are what the last scrape read, for Snapshot.
+	version  string
+	settings BucketConfig
 
 	// scrapeErrors must survive between scrapes, so instead of a Desc it
 	// is a real CounterVec that this Collector owns and forwards.
@@ -225,6 +230,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.version = version
 
 	// If a step fails we still export the unchanged totals. lastBucket did
 	// not move, so the next successful scrape picks up the buckets this one
@@ -236,6 +242,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		c.fail(stageSettings, "cannot read pg_stat_monitor settings", err)
 		return
 	}
+	c.settings = cfg
 	ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
 	ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
 	ch <- prometheus.MustNewConstMetric(c.planOn, prometheus.GaugeValue, boolValue(cfg.PlanCapture))
@@ -256,6 +263,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		c.logger.Warn("pg_stat_monitor overwrote buckets before they were read; their statistics are lost",
 			"buckets", n, "since", c.lastRead, "retention", time.Duration(cfg.MaxBuckets)*cfg.Duration)
 		c.missed.Add(float64(n))
+		c.missedTotal += n
 	}
 	c.lastRead = cfg.Now
 }

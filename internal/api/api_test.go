@@ -30,6 +30,14 @@ func (f *fakeLookup) QueryInfo(_ context.Context, id int64) (collector.QueryInfo
 
 type fakeTracker []collector.TrackedQuery
 
+// Snapshot returns a pg_stat_monitor 2.4.1 snapshot with the default
+// settings, normalization on, and no queries.
+func (f fakeTracker) Snapshot(int) collector.Snapshot {
+	return collector.Snapshot{Version: "2.4.1",
+		Settings:        collector.BucketConfig{Duration: time.Minute, MaxBuckets: 10, NormalizedQuery: true},
+		ErrorsBySQLCode: map[string]int64{"57014": 2}}
+}
+
 func (f fakeTracker) TopQueries(n int) []collector.TrackedQuery {
 	if n < len(f) {
 		return f[:n]
@@ -123,5 +131,24 @@ func TestCacheEvictsOldest(t *testing.T) {
 	}
 	if _, ok := c.get(3); !ok {
 		t.Error("query 3 not cached")
+	}
+}
+
+func TestReport(t *testing.T) {
+	h := New(NewQueries(&fakeLookup{}, fakeTracker{}, time.Second, quiet))
+
+	code, body := get(t, h, "/api/v1/report")
+	if code != 200 || !strings.Contains(body, `"advisor":"settings.plan_capture"`) || !strings.Contains(body, `"errors_by_sqlcode":{"57014":2}`) {
+		t.Errorf("GET report = %d %s", code, body)
+	}
+	if code, body := get(t, h, "/api/v1/report?format=xml"); code != 400 {
+		t.Errorf("GET report?format=xml = %d %s, want 400", code, body)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/report?format=markdown", nil))
+	if ct := rec.Header().Get("Content-Type"); rec.Code != 200 || ct != "text/markdown; charset=utf-8" ||
+		!strings.HasPrefix(rec.Body.String(), "# pg_stat_monitor snapshot report") {
+		t.Errorf("markdown report = %d %q %.80q", rec.Code, ct, rec.Body.String())
 	}
 }

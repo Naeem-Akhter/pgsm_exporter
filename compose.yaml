@@ -85,7 +85,7 @@ services:
         while true; do
           pgbench -n -c 2 -R 20 -T 600 \
             -b tpcb-like@10 -b select-only@10 \
-            -f /workload/report.sql@2 -f /workload/slow.sql@1
+            -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2
         done
     depends_on:
       postgres:
