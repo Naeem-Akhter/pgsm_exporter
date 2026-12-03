@@ -7,3 +7,6 @@ prime/
 stage/
 # Collector builder output
 otelcol/build/
+# charmcraft output and the charm venv
+charm/*.charm
+charm/.venv/

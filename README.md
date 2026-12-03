@@ -131,6 +131,11 @@ kubectl create secret generic pgsm-dsn --from-literal=dsn='postgres://pgsm_expor
 helm install pgsm deploy/helm/pgsm-exporter --set database.existingSecret=pgsm-dsn --set serviceMonitor.enabled=true
 ```
 
+On Juju, the [`pgsm-exporter-k8s` charm](charm) integrates with the
+Canonical Observability Stack: Prometheus scrapes it and loads the alert
+rules, Grafana gets the dashboard. The DSN comes from a Juju secret or
+the `database` relation with a PostgreSQL charm.
+
 ## OpenTelemetry
 
 The exporter can push its metrics over OTLP (`--otlp.endpoint`). If you

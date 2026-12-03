@@ -1,0 +1,1108 @@
+{
+   "editable": true,
+   "panels": [
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "mappings": [
+                  {
+                     "options": {
+                        "0": {
+                           "text": "DOWN"
+                        },
+                        "1": {
+                           "text": "UP"
+                        }
+                     },
+                     "type": "value"
+                  }
+               ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "red",
+                        "value": null
+                     },
+                     {
+                        "color": "green",
+                        "value": 1
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 1,
+         "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "pg_up",
+               "instant": true,
+               "legendFormat": "",
+               "refId": "A"
+            }
+         ],
+         "title": "PostgreSQL",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "blue",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 2,
+         "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "name"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "pg_stat_monitor_info",
+               "instant": true,
+               "legendFormat": "{{version}}",
+               "refId": "A"
+            }
+         ],
+         "title": "pg_stat_monitor version",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Queries the exporter keeps totals for. Only the top N (--pgsm.top-n) are exported as series.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "blue",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 3,
+         "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "pg_stat_monitor_tracked_queries",
+               "instant": true,
+               "legendFormat": "",
+               "refId": "A"
+            }
+         ],
+         "title": "Tracked queries",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Seconds since the start of the newest bucket counted. About 60-120s is normal with 60s buckets.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "green",
+                        "value": null
+                     },
+                     {
+                        "color": "orange",
+                        "value": 180
+                     },
+                     {
+                        "color": "red",
+                        "value": 600
+                     }
+                  ]
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 4,
+         "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "time() - pg_stat_monitor_last_bucket_timestamp_seconds",
+               "instant": true,
+               "legendFormat": "",
+               "refId": "A"
+            }
+         ],
+         "title": "Data age",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "green",
+                        "value": null
+                     },
+                     {
+                        "color": "red",
+                        "value": 1
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 5,
+         "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "sum(increase(pgsm_exporter_scrape_errors_total[1h]))",
+               "instant": true,
+               "legendFormat": "",
+               "refId": "A"
+            }
+         ],
+         "title": "Scrape errors (1h)",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "pg_stat_monitor buckets overwritten before the exporter read them. Non-zero means the query counters undercount: the exporter was away longer than pgsm_max_buckets x pgsm_bucket_time.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "green",
+                        "value": null
+                     },
+                     {
+                        "color": "red",
+                        "value": 1
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 12,
+         "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "sum(increase(pgsm_exporter_missed_buckets_total[24h]))",
+               "instant": true,
+               "legendFormat": "",
+               "refId": "A"
+            }
+         ],
+         "title": "Missed buckets (24h)",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Seconds of execution per wall-clock second: 1 = one backend busy with this query full time. queryid is a label, not the SQL text (text would explode label cardinality). Click a series and choose \"Show SQL\" to see its text and plan (needs the exporter reachable from your browser at the exporter_url variable).",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "links": [
+                  {
+                     "targetBlank": true,
+                     "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  }
+               ],
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 4
+         },
+         "id": 6,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "refId": "A"
+            }
+         ],
+         "title": "Top 10 queries by execution time per second (load)",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "queryid is a label, not the SQL text (text would explode label cardinality). Click a series and choose \"Show SQL\" to see its text and plan (needs the exporter reachable from your browser at the exporter_url variable).",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "links": [
+                  {
+                     "targetBlank": true,
+                     "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  }
+               ],
+               "unit": "ops"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 4
+         },
+         "id": 7,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "topk(10, rate(pg_stat_monitor_query_calls_total[5m]))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "refId": "A"
+            }
+         ],
+         "title": "Top 10 queries by calls per second",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Execution time divided by calls over the window. queryid is a label, not the SQL text (text would explode label cardinality). Click a series and choose \"Show SQL\" to see its text and plan (needs the exporter reachable from your browser at the exporter_url variable).",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "links": [
+                  {
+                     "targetBlank": true,
+                     "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  }
+               ],
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 14
+         },
+         "id": 8,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]) / rate(pg_stat_monitor_query_calls_total[5m]))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "refId": "A"
+            }
+         ],
+         "title": "Top 10 slowest queries (mean time per call)",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Share of shared-block accesses served from shared_buffers rather than read from disk or the OS cache.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 14
+         },
+         "id": 9,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "sum(rate(pg_stat_monitor_query_shared_blks_hit_total[5m])) / (sum(rate(pg_stat_monitor_query_shared_blks_hit_total[5m])) + sum(rate(pg_stat_monitor_query_shared_blks_read_total[5m])))",
+               "legendFormat": "hit ratio",
+               "refId": "A"
+            }
+         ],
+         "title": "Shared buffer hit ratio (exported queries)",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "99th percentile execution time per call, from pg_stat_monitor's per-query latency histogram (resp_calls). Only the top --pgsm.histogram-top-n queries by load have a histogram. Precision is limited to the histogram's ranges.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "links": [
+                  {
+                     "targetBlank": true,
+                     "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  }
+               ],
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 24
+         },
+         "id": 13,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "topk(10, histogram_quantile(0.99, sum by (datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]))))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "refId": "A"
+            }
+         ],
+         "title": "Top 10 queries by p99 latency",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Latency percentiles of the query with the most execution time per second. The gap between p50 and p99 is what a mean hides.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 24
+         },
+         "id": 14,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "bottom",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "histogram_quantile(0.5, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]) and on (datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))))",
+               "legendFormat": "p50",
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "histogram_quantile(0.95, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]) and on (datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))))",
+               "legendFormat": "p95",
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "histogram_quantile(0.99, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]) and on (datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))))",
+               "legendFormat": "p99",
+               "refId": "C"
+            }
+         ],
+         "title": "p50 / p95 / p99 of the top query by load",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Executions that ended with ERROR or worse, from pg_stat_monitor's elevel/sqlcode. 22012 is division by zero, 40P01 deadlock, 57014 statement timeout, 23505 unique violation.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "unit": "ops"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 34
+         },
+         "id": 15,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "sum by (sqlcode) (rate(pg_stat_monitor_errors_total[5m]))",
+               "legendFormat": "{{sqlcode}}",
+               "refId": "A"
+            }
+         ],
+         "title": "Failed statements per second, by SQLSTATE",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Failures per second by query and SQLSTATE. A failed statement gets its own queryid in pg_stat_monitor; click a series and choose \"Show SQL\".",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "links": [
+                  {
+                     "targetBlank": true,
+                     "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  }
+               ],
+               "unit": "ops"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 34
+         },
+         "id": 16,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "topk(10, rate(pg_stat_monitor_query_errors_total[5m]))",
+               "legendFormat": "{{queryid}} {{sqlcode}} ({{username}}@{{datname}})",
+               "refId": "A"
+            }
+         ],
+         "title": "Top 10 failing queries",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 44
+         },
+         "id": 10,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "pgsm_exporter_last_scrape_duration_seconds",
+               "legendFormat": "duration",
+               "refId": "A"
+            }
+         ],
+         "title": "Exporter scrape duration",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 10,
+                  "lineWidth": 1
+               },
+               "unit": "ops"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 44
+         },
+         "id": 11,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "lastNotNull",
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right",
+               "sortBy": "Last *",
+               "sortDesc": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+               },
+               "expr": "sum by (stage) (rate(pgsm_exporter_scrape_errors_total[5m]))",
+               "legendFormat": "{{stage}}",
+               "refId": "A"
+            }
+         ],
+         "title": "Exporter scrape errors per second, by stage",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "rate() of pg_wait_sampling_seconds_total: how many sessions, on average, were in each wait event type. CPU means running. Needs --collector.wait_sampling.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "fillOpacity": 40,
+                  "stacking": {
+                     "mode": "normal"
+                  }
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 51
+         },
+         "id": 17,
+         "options": {
+            "legend": {
+               "calcs": [
+                  "mean",
+                  "max"
+               ],
+               "displayMode": "table",
+               "placement": "right"
+            }
+         },
+         "targets": [
+            {
+               "expr": "sum by (event_type) (rate(pg_wait_sampling_seconds_total[5m]))",
+               "legendFormat": "{{event_type}}",
+               "refId": "A"
+            }
+         ],
+         "title": "Average active sessions by wait event type (wait_sampling module)",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+         },
+         "description": "Sessions waiting for a lock, by the query the blocking session runs (or last ran, when idle in transaction). Needs --collector.activity.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": { },
+               "links": [
+                  {
+                     "targetBlank": true,
+                     "title": "Show SQL and plan for queryid ${__field.labels.blocking_queryid}",
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.blocking_queryid}"
+                  }
+               ],
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 51
+         },
+         "id": 18,
+         "options": {
+            "legend": {
+               "displayMode": "list",
+               "placement": "bottom"
+            }
+         },
+         "targets": [
+            {
+               "expr": "sum by (blocking_queryid, blocking_state) (pg_locks_blocked_sessions)",
+               "legendFormat": "{{blocking_queryid}} ({{blocking_state}})",
+               "refId": "A"
+            }
+         ],
+         "title": "Sessions blocked, by blocking query (activity module)",
+         "type": "timeseries"
+      }
+   ],
+   "refresh": "30s",
+   "schemaVersion": 41,
+   "tags": [
+      "postgresql",
+      "pg_stat_monitor"
+   ],
+   "templating": {
+      "list": [
+         {
+            "current": { },
+            "label": "Prometheus",
+            "name": "datasource",
+            "query": "prometheus",
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "text": "http://localhost:9188",
+               "value": "http://localhost:9188"
+            },
+            "description": "Where your browser reaches pgsm_exporter, for the Show SQL links.",
+            "label": "Exporter URL",
+            "name": "exporter_url",
+            "query": "http://localhost:9188",
+            "type": "textbox"
+         }
+      ]
+   },
+   "time": {
+      "from": "now-30m",
+      "to": "now"
+   },
+   "timezone": "browser",
+   "title": "pg_stat_monitor (pgsm_exporter)",
+   "uid": "pgsm-exporter",
+   "version": 2
+}

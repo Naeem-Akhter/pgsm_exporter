@@ -1,0 +1,107 @@
+name: pgsm-exporter-k8s
+type: charm
+title: pgsm_exporter
+summary: Query-level PostgreSQL metrics from pg_stat_monitor, for the Canonical Observability Stack.
+description: |
+  Runs pgsm_exporter, a Prometheus exporter for Percona's pg_stat_monitor
+  extension, as a Kubernetes workload. It turns pg_stat_monitor's
+  per-minute buckets into per-query counters and latency histograms,
+  detects plan changes, and serves a query API, a snapshot report with
+  advisor findings, and an optional MCP server for AI assistants.
+
+  Relate it to Prometheus (or Grafana Agent / OpenTelemetry Collector)
+  over metrics-endpoint for scraping and alert rules, and to Grafana over
+  grafana-dashboard for the bundled dashboard.
+
+  The database to monitor comes either from a Juju secret holding a DSN
+  (config option dsn-secret) or from the database relation with a
+  PostgreSQL charm. pg_stat_monitor must be installed in that database.
+links:
+  documentation: https://naeem-akhter.github.io/pgsm_exporter/
+  source: https://github.com/Naeem-Akhter/pgsm_exporter
+  issues: https://github.com/Naeem-Akhter/pgsm_exporter/issues
+
+base: ubuntu@24.04
+platforms:
+  amd64:
+  arm64:
+
+parts:
+  charm:
+    plugin: uv
+    source: .
+    build-snaps: [astral-uv]
+
+assumes:
+  - k8s-api
+  - juju >= 3.4
+
+containers:
+  exporter:
+    resource: exporter-image
+
+resources:
+  exporter-image:
+    type: oci-image
+    description: pgsm_exporter image
+    upstream-source: ghcr.io/naeem-akhter/pgsm_exporter:0.5.0
+
+requires:
+  database:
+    interface: postgresql_client
+    limit: 1
+    optional: true
+
+provides:
+  metrics-endpoint:
+    interface: prometheus_scrape
+    optional: true
+  grafana-dashboard:
+    interface: grafana_dashboard
+    optional: true
+
+config:
+  options:
+    dsn-secret:
+      type: secret
+      description: |
+        A Juju user secret with a "dsn" key: the libpq connection string or
+        URL of the database to monitor, e.g.
+          juju add-secret pgsm-dsn dsn='postgres://pgsm_exporter:...@db:5432/postgres'
+          juju grant-secret pgsm-dsn pgsm-exporter-k8s
+          juju config pgsm-exporter-k8s dsn-secret=secret:...
+        Use a role with pg_read_all_stats only. Takes precedence over the
+        database relation.
+    top-n:
+      type: int
+      default: 50
+      description: Export per-query metrics for at most this many queries.
+    group-by:
+      type: string
+      default: ""
+      description: |
+        Workload dimensions, e.g. "application_name,comment.route" for the
+        sqlcommenter route key. Empty disables the workload metrics.
+    collectors:
+      type: string
+      default: ""
+      description: |
+        Optional modules to enable, comma-separated: activity,
+        wait_sampling, pg_stat_statements, health.
+    query-api:
+      type: boolean
+      default: true
+      description: Serve /api/v1/queries and /api/v1/report (SQL text and plans; treat like database logs).
+    mcp:
+      type: boolean
+      default: false
+      description: Serve /mcp, a read-only MCP server for AI assistants. Needs exporter image 0.6.0 or later.
+
+# charmcraft fetch-libs
+charm-libs:
+  - lib: prometheus_k8s.prometheus_scrape
+    version: "0"
+  - lib: grafana_k8s.grafana_dashboard
+    version: "0"
+  - lib: data_platform_libs.data_interfaces
+    version: "0"

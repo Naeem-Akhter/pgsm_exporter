@@ -1,0 +1,66 @@
+name: Charm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - charm/**
+      - docs/alerts.yml
+      - docker/grafana/dashboards/**
+      - deploy/helm/pgsm-exporter/ci/postgres.yaml
+      - .github/workflows/charm.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: charm
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo snap install astral-uv --classic
+      - name: Lint
+        run: |
+          uv run --group lint ruff check src tests
+          uv run --group lint ruff format --check src tests
+      - name: Unit tests
+        run: uv run --group unit pytest -q tests/unit
+
+  # Pack the charm and deploy it on a real Juju model on MicroK8s, against
+  # PostgreSQL with pg_stat_monitor running in the same cluster.
+  integration:
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Juju, MicroK8s and charmcraft
+        run: |
+          sudo snap install concierge --classic
+          sudo concierge prepare -p microk8s --extra-snaps astral-uv
+      - name: PostgreSQL with pg_stat_monitor in the cluster
+        working-directory: .
+        run: |
+          docker build -t pgsm-exporter-it-postgres:latest docker/postgres
+          docker save pgsm-exporter-it-postgres:latest | sudo microk8s ctr image import -
+          sudo microk8s kubectl create namespace pgsm-db
+          sed 's/imagePullPolicy: Never/imagePullPolicy: IfNotPresent/' deploy/helm/pgsm-exporter/ci/postgres.yaml \
+            | sudo microk8s kubectl -n pgsm-db apply -f -
+          sudo microk8s kubectl -n pgsm-db wait --for=condition=Ready pod/pg --timeout=180s
+      - name: Pack
+        run: charmcraft pack --verbose
+      - name: Deploy and test
+        run: |
+          CHARM_PATH="$(ls "$PWD"/*.charm | head -1)" \
+          PGSM_TEST_DSN='postgres://pgsm_exporter:pgsm_exporter@pg.pgsm-db.svc.cluster.local:5432/postgres?sslmode=disable' \
+            uv run --group integration pytest -v tests/integration
+      - name: Juju status and logs on failure
+        if: failure()
+        run: |
+          juju status --relations || true
+          juju debug-log --replay --no-tail --level DEBUG | tail -200 || true

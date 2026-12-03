@@ -28,6 +28,11 @@ of the public interface.
   Collector, emitting `postgresql.query.*` metrics with latency
   histograms. `otelcol/builder-config.yaml` builds a `pgsm-otelcol`
   distribution with the Collector builder.
+- Juju Kubernetes charm `pgsm-exporter-k8s` (in `charm/`): COS
+  integration over `metrics-endpoint` (scrape job and alert rules) and
+  `grafana-dashboard`, DSN from a Juju secret or the `database`
+  relation (`pg_read_all_stats` only), and the exporter's options as
+  charm config. Alerts and dashboard are generated from the mixin.
 
 ## v0.5.0 (2026-12-03)
 

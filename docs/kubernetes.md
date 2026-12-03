@@ -124,3 +124,31 @@ histograms, plan-change and lock metrics to your own Prometheus.
     The CloudNativePG and Percona manifests follow those operators'
     documented fields, but CI does not run them against the operators.
     Check field names against the operator version you run.
+
+## Juju and the Canonical Observability Stack
+
+The [`pgsm-exporter-k8s`](https://github.com/Naeem-Akhter/pgsm_exporter/tree/main/charm)
+charm runs the exporter on a Juju Kubernetes model and integrates it
+with [COS](https://charmhub.io/topics/canonical-observability-stack):
+
+```bash
+juju deploy ./pgsm-exporter-k8s_amd64.charm \
+  --resource exporter-image=ghcr.io/naeem-akhter/pgsm_exporter:0.5.0
+juju add-secret pgsm-dsn dsn='postgres://pgsm_exporter:...@db:5432/postgres'
+juju grant-secret pgsm-dsn pgsm-exporter-k8s
+juju config pgsm-exporter-k8s dsn-secret=secret:... collectors=health
+juju integrate pgsm-exporter-k8s:metrics-endpoint prometheus-k8s
+juju integrate pgsm-exporter-k8s:grafana-dashboard grafana-k8s
+```
+
+Over `metrics-endpoint` Prometheus gets the scrape job and the
+[alert rules](runbooks/index.md), with Juju topology labels added; over
+`grafana-dashboard` Grafana gets the bundled dashboard. Instead of a
+secret, the `database` relation with a PostgreSQL charm provides a user
+with `pg_read_all_stats` in the `postgres` database (pg_stat_monitor
+must be preloaded and created there). The unit is blocked, with the
+reason in `juju status`, until it has a database, and on invalid config.
+
+Charm options mirror the exporter's flags: `top-n`, `group-by`,
+`collectors` (optional modules), `query-api`, `mcp`. See the charm's
+[README](https://github.com/Naeem-Akhter/pgsm_exporter/blob/main/charm/README.md).
