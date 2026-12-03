@@ -23,6 +23,11 @@ of the public interface.
   `pgsm_enable_query_plan`).
 - Demo workload: a filtered scan on an unindexed column (`search.sql`).
 - Helm chart 0.3.0: `config.mcp`.
+- OpenTelemetry Collector receiver `pgstatmonitor` (alpha), in the
+  nested module `otelcol/`: the exporter's bucket logic inside a
+  Collector, emitting `postgresql.query.*` metrics with latency
+  histograms. `otelcol/builder-config.yaml` builds a `pgsm-otelcol`
+  distribution with the Collector builder.
 
 ## v0.5.0 (2026-12-03)
 

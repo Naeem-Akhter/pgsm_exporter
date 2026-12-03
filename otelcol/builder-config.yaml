@@ -1,0 +1,36 @@
+# OpenTelemetry Collector Builder (ocb) manifest for pgsm-otelcol: a small
+# Collector distribution with the pg_stat_monitor receiver.
+#
+#   go install go.opentelemetry.io/collector/cmd/builder@v0.166.0
+#   builder --config otelcol/builder-config.yaml     # from the repository root
+#
+# To add the receiver to your own distribution, copy the receiver entry
+# (and, until it is published, the replaces) into your manifest.
+dist:
+  name: pgsm-otelcol
+  description: OpenTelemetry Collector with the pg_stat_monitor receiver
+  output_path: ./otelcol/build
+
+receivers:
+  - gomod: github.com/Naeem-Akhter/pgsm_exporter/otelcol v0.0.0
+    import: github.com/Naeem-Akhter/pgsm_exporter/otelcol/pgstatmonitorreceiver
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0
+
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.166.0
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.0
+
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.166.0
+  - gomod: go.opentelemetry.io/collector/exporter/otlpexporter v0.166.0
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.166.0
+
+providers:
+  - gomod: go.opentelemetry.io/collector/confmap/provider/envprovider v1.72.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/fileprovider v1.72.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.72.0
+
+# Build from this checkout. Paths are relative to output_path.
+replaces:
+  - github.com/Naeem-Akhter/pgsm_exporter/otelcol => ../
+  - github.com/Naeem-Akhter/pgsm_exporter => ../../

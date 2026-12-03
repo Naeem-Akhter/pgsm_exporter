@@ -5,3 +5,5 @@ dist/
 parts/
 prime/
 stage/
+# Collector builder output
+otelcol/build/

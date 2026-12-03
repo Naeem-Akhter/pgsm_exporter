@@ -1,0 +1,25 @@
+# pgsm-otelcol configuration: read pg_stat_monitor every 30 s and send the
+# metrics over OTLP. Run: pgsm-otelcol --config otelcol/config.example.yaml
+receivers:
+  pgstatmonitor:
+    # Least privilege: a role with pg_read_all_stats only.
+    dsn: ${env:PGSM_DSN}
+    collection_interval: 30s
+    top_n: 50
+    histogram_top_n: 20
+
+processors:
+  batch: {}
+
+exporters:
+  debug:
+    verbosity: basic
+  otlphttp:
+    endpoint: ${env:OTLP_ENDPOINT}
+
+service:
+  pipelines:
+    metrics:
+      receivers: [pgstatmonitor]
+      processors: [batch]
+      exporters: [debug, otlphttp]

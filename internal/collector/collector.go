@@ -209,55 +209,91 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.ScrapeTimeout)
 	defer cancel()
 
-	if err := c.src.Ping(ctx); err != nil {
-		c.fail(stagePing, "cannot reach PostgreSQL", err)
+	st := c.Refresh(ctx)
+	if !st.Reachable {
 		ch <- prometheus.MustNewConstMetric(c.up, prometheus.GaugeValue, 0)
 		return
 	}
 	ch <- prometheus.MustNewConstMetric(c.up, prometheus.GaugeValue, 1)
-
-	version, err := c.src.PGSMVersion(ctx)
-	if err != nil {
-		c.fail(stageVersion, "cannot check for pg_stat_monitor", err)
+	if !st.Checked {
 		return
 	}
-	if version == "" {
+	if st.Version == "" {
 		ch <- prometheus.MustNewConstMetric(c.installed, prometheus.GaugeValue, 0)
 		return
 	}
 	ch <- prometheus.MustNewConstMetric(c.installed, prometheus.GaugeValue, 1)
-	ch <- prometheus.MustNewConstMetric(c.info, prometheus.GaugeValue, 1, version)
+	ch <- prometheus.MustNewConstMetric(c.info, prometheus.GaugeValue, 1, st.Version)
+	if cfg := st.Settings; cfg != nil {
+		ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
+		ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
+		ch <- prometheus.MustNewConstMetric(c.planOn, prometheus.GaugeValue, boolValue(cfg.PlanCapture))
+		ch <- prometheus.MustNewConstMetric(c.commentsOn, prometheus.GaugeValue, boolValue(cfg.CommentsCapture))
+	}
+
+	// Even if a step failed, export the unchanged totals. lastBucket did
+	// not move, so the next successful refresh picks up the buckets this
+	// one could not read (as long as pg_stat_monitor still retains them).
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.export(ch)
+}
+
+// RefreshStatus says how far a Refresh got.
+type RefreshStatus struct {
+	Reachable bool          // PostgreSQL answered
+	Checked   bool          // the pg_stat_monitor version could be read
+	Version   string        // "" if pg_stat_monitor is not installed
+	Settings  *BucketConfig // nil if the settings could not be read
+	// Err is the first error, already logged and counted in
+	// pgsm_exporter_scrape_errors_total.
+	Err error
+}
+
+// Refresh reads pg_stat_monitor and adds newly completed buckets to the
+// totals. Collect calls it on every scrape; the OpenTelemetry receiver
+// calls it on its own schedule and then reads Snapshot.
+func (c *Collector) Refresh(ctx context.Context) RefreshStatus {
+	var st RefreshStatus
+	fail := func(stage, msg string, err error) RefreshStatus {
+		c.fail(stage, msg, err)
+		st.Err = err
+		return st
+	}
+
+	if err := c.src.Ping(ctx); err != nil {
+		return fail(stagePing, "cannot reach PostgreSQL", err)
+	}
+	st.Reachable = true
+
+	version, err := c.src.PGSMVersion(ctx)
+	if err != nil {
+		return fail(stageVersion, "cannot check for pg_stat_monitor", err)
+	}
+	st.Checked, st.Version = true, version
+	if version == "" {
+		return st
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.version = version
 
-	// If a step fails we still export the unchanged totals. lastBucket did
-	// not move, so the next successful scrape picks up the buckets this one
-	// could not read (as long as pg_stat_monitor still retains them).
-	defer c.export(ch)
-
 	cfg, err := c.src.BucketConfig(ctx)
 	if err != nil {
-		c.fail(stageSettings, "cannot read pg_stat_monitor settings", err)
-		return
+		return fail(stageSettings, "cannot read pg_stat_monitor settings", err)
 	}
 	c.settings = cfg
-	ch <- prometheus.MustNewConstMetric(c.bucketTime, prometheus.GaugeValue, cfg.Duration.Seconds())
-	ch <- prometheus.MustNewConstMetric(c.maxBuckets, prometheus.GaugeValue, float64(cfg.MaxBuckets))
-	ch <- prometheus.MustNewConstMetric(c.planOn, prometheus.GaugeValue, boolValue(cfg.PlanCapture))
-	ch <- prometheus.MustNewConstMetric(c.commentsOn, prometheus.GaugeValue, boolValue(cfg.CommentsCapture))
+	st.Settings = &cfg
 
 	bounds, err := c.src.HistogramBounds(ctx)
 	if err != nil {
-		c.fail(stageSettings, "cannot read pg_stat_monitor histogram ranges", err)
-		return
+		return fail(stageSettings, "cannot read pg_stat_monitor histogram ranges", err)
 	}
 	c.bounds = bounds
 
 	if err := c.ingest(ctx); err != nil {
-		c.fail(stageBuckets, "cannot read pg_stat_monitor buckets", err)
-		return
+		return fail(stageBuckets, "cannot read pg_stat_monitor buckets", err)
 	}
 	if n := missedBuckets(c.lastRead, cfg.Now, cfg); n > 0 {
 		c.logger.Warn("pg_stat_monitor overwrote buckets before they were read; their statistics are lost",
@@ -266,6 +302,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		c.missedTotal += n
 	}
 	c.lastRead = cfg.Now
+	return st
 }
 
 // fail logs a scrape error and counts it under the given stage.
