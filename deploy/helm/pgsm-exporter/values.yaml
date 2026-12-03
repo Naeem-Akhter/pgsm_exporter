@@ -31,6 +31,18 @@ config:
 modules:
   activity: false
   waitSampling: false
+  pgStatStatements: false
+
+# Custom SQL queries (the custom module). When set, the chart stores them
+# in a ConfigMap and enables --collector.custom. Same format as
+# docs/custom-queries.example.yml, e.g.
+#   customQueries:
+#     queries:
+#       - name: database_size
+#         sql: SELECT datname, pg_database_size(datname) AS bytes FROM pg_database
+#         labels: [datname]
+#         metrics: [{column: bytes, name: pg_database_size_bytes}]
+customQueries: {}
 
 # Any other flags, appended as given.
 extraArgs: []

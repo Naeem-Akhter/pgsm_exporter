@@ -161,6 +161,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
+| `--collector.custom.config` | | (none) | YAML file of SQL queries for the custom module; see [docs/custom-queries.example.yml](docs/custom-queries.example.yml) |
 | `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
@@ -446,6 +447,7 @@ while the rest of the scrape carries on.
 | `activity` | `pg_stat_activity`, `pg_locks`, `pg_blocking_pids()` | `pg_stat_activity_sessions{datname,state,wait_event_type}`; `pg_stat_activity_query_sessions{datname,queryid,state,wait_event_type}` (non-idle sessions per query, top `--collector.activity.top-n`); `pg_locks_blocked_sessions` and `pg_locks_blocked_max_wait_seconds` `{datname,blocking_queryid,blocking_state}` |
 | `wait_sampling` | `pg_wait_sampling_profile` ([pg_wait_sampling](https://github.com/postgrespro/pg_wait_sampling), preloaded and created) | `pg_wait_sampling_seconds_total{event_type,event}`; `pg_wait_sampling_query_seconds_total{queryid,event_type}` (top `--collector.wait_sampling.top-n`); `pg_wait_sampling_profile_period_seconds` |
 | `pg_stat_statements` | `pg_stat_statements` (preloaded and created) | `pg_stat_statements_query_{calls,exec_time_seconds,rows,shared_blks_hit,shared_blks_read}_total{datname,username,queryid}` (top `--collector.pg_stat_statements.top-n`); `pg_stat_statements_dealloc`; `pg_stat_statements_stats_reset_timestamp_seconds` |
+| `custom` | your SQL, from a YAML file (`--collector.custom.config`) | metrics you name; `pgsm_exporter_custom_query_up`, `_errors_total`, `pgsm_exporter_custom_series_dropped_total` per query |
 
 **activity.** `queryid` here is PostgreSQL's `query_id`, which is the same
 value as pg_stat_monitor's `queryid` (checked by an integration test), so
@@ -474,6 +476,15 @@ are cumulative but reset with `pg_stat_statements_reset()` and when an
 entry is evicted; the exporter builds its own totals from each entry's
 increase, so `rate()` stays correct. A rising
 `pg_stat_statements_dealloc` means `pg_stat_statements.max` is too small.
+
+**custom.** Your own SQL as metrics, from a YAML file, for anything the
+built-in collectors do not cover (a replication slot, a business table,
+another extension's view). Each query runs in a read-only transaction
+with its own `statement_timeout`, can require an extension or a minimum
+server version, and has a `max_series` cap; label columns become labels,
+numeric columns become gauges or counters with names you choose. A bad
+file stops the exporter at startup instead of failing quietly. See
+[docs/custom-queries.example.yml](docs/custom-queries.example.yml).
 
 **wait_sampling.** pg_wait_sampling samples every process every
 `profile_period` (10 ms) and counts samples per wait event and query.

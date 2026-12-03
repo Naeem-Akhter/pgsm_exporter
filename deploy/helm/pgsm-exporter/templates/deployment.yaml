@@ -15,6 +15,9 @@ spec:
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+        {{- if .Values.customQueries }}
+        checksum/custom-queries: {{ toYaml .Values.customQueries | sha256sum }}
+        {{- end }}
         {{- if not .Values.database.existingSecret }}
         # Restart when the chart-managed DSN changes.
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
@@ -52,6 +55,13 @@ spec:
             {{- if .Values.modules.waitSampling }}
             - --collector.wait_sampling
             {{- end }}
+            {{- if .Values.modules.pgStatStatements }}
+            - --collector.pg_stat_statements
+            {{- end }}
+            {{- if .Values.customQueries }}
+            - --collector.custom
+            - --collector.custom.config=/etc/pgsm-exporter/custom/queries.yml
+            {{- end }}
             {{- if .Values.webConfigSecret }}
             - --web.config.file=/etc/pgsm-exporter/web/web.yml
             {{- end }}
@@ -79,17 +89,31 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if .Values.webConfigSecret }}
+          {{- if or .Values.webConfigSecret .Values.customQueries }}
           volumeMounts:
+            {{- if .Values.webConfigSecret }}
             - name: web-config
               mountPath: /etc/pgsm-exporter/web
               readOnly: true
+            {{- end }}
+            {{- if .Values.customQueries }}
+            - name: custom-queries
+              mountPath: /etc/pgsm-exporter/custom
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if .Values.webConfigSecret }}
+      {{- if or .Values.webConfigSecret .Values.customQueries }}
       volumes:
+        {{- if .Values.webConfigSecret }}
         - name: web-config
           secret:
             secretName: {{ .Values.webConfigSecret }}
+        {{- end }}
+        {{- if .Values.customQueries }}
+        - name: custom-queries
+          configMap:
+            name: {{ include "pgsm-exporter.fullname" . }}-custom
+        {{- end }}
       {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

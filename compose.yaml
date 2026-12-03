@@ -44,7 +44,10 @@ services:
       PGSM_EXPORTER_DSN: postgres://pgsm_exporter:pgsm_exporter@postgres:5432/postgres
       PGSM_EXPORTER_GROUP_BY: application_name,comment.route
     # Optional modules; see "Optional modules" in the README.
-    command: ["--collector.activity", "--collector.wait_sampling", "--collector.pg_stat_statements"]
+    command: ["--collector.activity", "--collector.wait_sampling", "--collector.pg_stat_statements",
+              "--collector.custom", "--collector.custom.config=/etc/pgsm-exporter/custom-queries.yml"]
+    volumes:
+      - ./docs/custom-queries.example.yml:/etc/pgsm-exporter/custom-queries.yml:ro
     ports:
       - "9188:9188"
     depends_on:

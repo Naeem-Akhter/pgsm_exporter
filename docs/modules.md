@@ -157,3 +157,53 @@ its current values as new. So `rate()` stays correct across both.
 Statements nested in functions are summed with their top-level entry.
 The module reads `pg_stat_statements(false)`, without query text, which
 is cheaper and needs only `pg_read_all_stats`.
+
+## custom
+
+Your own SQL as metrics, for what the built-in collectors do not cover:
+a replication slot, a business table, another extension's view. It plays
+the role of custom probes in commercial consoles.
+
+```bash
+pgsm_exporter --collector.custom --collector.custom.config=custom-queries.yml
+```
+
+```yaml
+queries:
+  - name: replication_slots              # for logs and the "query" label
+    sql: |
+      SELECT slot_name, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes
+      FROM pg_replication_slots WHERE NOT pg_is_in_recovery()
+    labels: [slot_name]                  # columns that become labels (as text)
+    metrics:
+      - column: retained_bytes           # numeric column
+        name: pg_replication_slot_retained_wal_bytes
+        type: gauge                      # or counter
+        help: WAL the slot keeps on disk.
+    requires_extension: ""               # skip unless this extension is created
+    min_server_version: 0                # skip below this server_version_num, e.g. 160000
+    max_series: 100                      # rows kept per scrape (default 100)
+    timeout: 2s                          # statement_timeout (default 2s)
+```
+
+A complete example with four queries is
+[`custom-queries.example.yml`](custom-queries.example.yml); CI runs it
+against a real server.
+
+**Safety.** Each query runs in a `READ ONLY` transaction with `SET LOCAL
+statement_timeout`, as the exporter's least-privilege role: it can
+neither change data nor run away. Metric names may not use the
+exporter's own prefixes (`pgsm_exporter_`, `pg_stat_monitor_`,
+`pg_stat_statements_`, ...), so a custom query cannot shadow a built-in
+metric. Unknown keys in the file are errors, and a bad file stops the
+exporter at startup instead of quietly exporting nothing.
+
+**Cardinality.** Rows past `max_series`, and rows repeating a label set,
+are dropped and counted in `pgsm_exporter_custom_series_dropped_total`.
+Rows where a metric column is NULL are skipped.
+
+| Self-metric | Meaning |
+|---|---|
+| `pgsm_exporter_custom_query_up{query}` | 1 if the query ran this scrape, 0 if it failed; absent when skipped for its requirements |
+| `pgsm_exporter_custom_query_errors_total{query}` | Failed runs |
+| `pgsm_exporter_custom_series_dropped_total{query}` | Rows dropped for `max_series` or duplicate labels |
