@@ -1,0 +1,10 @@
+apiVersion: v2
+name: pgsm-exporter
+description: Prometheus exporter for PostgreSQL pg_stat_monitor query statistics
+type: application
+version: 0.1.0
+appVersion: "0.3.0"
+home: https://naeem-akhter.github.io/pgsm_exporter/
+sources:
+  - https://github.com/Naeem-Akhter/pgsm_exporter
+keywords: [postgresql, pg_stat_monitor, prometheus, exporter, monitoring]

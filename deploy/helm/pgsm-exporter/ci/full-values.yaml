@@ -1,0 +1,11 @@
+# Used by CI to render every optional template.
+database:
+  dsn: postgres://pgsm_exporter:pgsm_exporter@db:5432/postgres
+config:
+  groupBy: application_name,comment.route
+modules:
+  activity: true
+  waitSampling: true
+webConfigSecret: pgsm-web
+serviceMonitor: {enabled: true}
+prometheusRule: {enabled: true}

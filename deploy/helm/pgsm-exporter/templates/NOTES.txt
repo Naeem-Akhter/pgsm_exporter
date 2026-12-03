@@ -1,0 +1,8 @@
+pgsm_exporter is serving metrics on port {{ .Values.service.port }} of
+service {{ include "pgsm-exporter.fullname" . }}.
+
+  kubectl port-forward svc/{{ include "pgsm-exporter.fullname" . }} {{ .Values.service.port }}
+  curl -s localhost:{{ .Values.service.port }}/metrics | grep -E '^pg_(up|stat_monitor_installed)'
+
+pg_up 1 and pg_stat_monitor_installed 1 mean it reached the database and
+found the extension. Docs: https://naeem-akhter.github.io/pgsm_exporter/kubernetes/

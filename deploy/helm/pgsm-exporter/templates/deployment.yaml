@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pgsm-exporter.fullname" . }}
+  labels:
+    {{- include "pgsm-exporter.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "pgsm-exporter.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if not .Values.database.existingSecret }}
+        # Restart when the chart-managed DSN changes.
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+      labels:
+        {{- include "pgsm-exporter.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: exporter
+          image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --pgsm.top-n={{ .Values.config.topN }}
+            - --pgsm.histogram-top-n={{ .Values.config.histogramTopN }}
+            - --pgsm.errors-top-n={{ .Values.config.errorsTopN }}
+            - --pgsm.rank-half-life={{ .Values.config.rankHalfLife }}
+            - --scrape.timeout={{ .Values.config.scrapeTimeout }}
+            - --web.query-api={{ .Values.config.queryAPI }}
+            {{- with .Values.config.groupBy }}
+            - --pgsm.group-by={{ . }}
+            {{- end }}
+            {{- if .Values.modules.activity }}
+            - --collector.activity
+            {{- end }}
+            {{- if .Values.modules.waitSampling }}
+            - --collector.wait_sampling
+            {{- end }}
+            {{- if .Values.webConfigSecret }}
+            - --web.config.file=/etc/pgsm-exporter/web/web.yml
+            {{- end }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: PGSM_EXPORTER_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pgsm-exporter.secretName" . }}
+                  key: {{ .Values.database.dsnKey }}
+          ports:
+            - name: metrics
+              containerPort: 9188
+          # Liveness is the process only: a database outage shows as
+          # pg_up 0 and must not restart the exporter.
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: metrics, scheme: {{ include "pgsm-exporter.scheme" . }}}
+            periodSeconds: 30
+          readinessProbe:
+            httpGet: {path: /-/healthy, port: metrics, scheme: {{ include "pgsm-exporter.scheme" . }}}
+            periodSeconds: 10
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.webConfigSecret }}
+          volumeMounts:
+            - name: web-config
+              mountPath: /etc/pgsm-exporter/web
+              readOnly: true
+          {{- end }}
+      {{- if .Values.webConfigSecret }}
+      volumes:
+        - name: web-config
+          secret:
+            secretName: {{ .Values.webConfigSecret }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -18,6 +18,9 @@ of the public interface.
   `pg_wait_sampling_query_seconds_total`), and a dashboard panel of
   average active sessions by wait event type. The demo image builds
   pg_wait_sampling 1.1.11.
+- Helm chart (`deploy/helm/pgsm-exporter`) with ServiceMonitor and
+  PrometheusRule, installed on kind in CI; Kubernetes guide for
+  CloudNativePG and the Percona Operator.
 
 ## v0.3.0 (2026-12-02)
 
