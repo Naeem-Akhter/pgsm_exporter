@@ -3,6 +3,7 @@ database:
   dsn: postgres://pgsm_exporter:pgsm_exporter@db:5432/postgres
 config:
   groupBy: application_name,comment.route
+  mcp: true
 modules:
   activity: true
   waitSampling: true

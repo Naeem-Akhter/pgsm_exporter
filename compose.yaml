@@ -45,7 +45,7 @@ services:
       PGSM_EXPORTER_GROUP_BY: application_name,comment.route
     # Optional modules; see "Optional modules" in the README.
     command: ["--collector.activity", "--collector.wait_sampling", "--collector.pg_stat_statements",
-              "--collector.health",
+              "--collector.health", "--web.mcp",
               "--collector.custom", "--collector.custom.config=/etc/pgsm-exporter/custom-queries.yml"]
     volumes:
       - ./docs/custom-queries.example.yml:/etc/pgsm-exporter/custom-queries.yml:ro

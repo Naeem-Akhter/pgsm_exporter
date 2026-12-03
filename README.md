@@ -158,6 +158,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
 | `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` |
+| `--web.mcp` | | `false` | Serve a read-only [MCP server](#mcp-server-for-ai-assistants) on `/mcp` |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
@@ -434,6 +435,29 @@ Query text and plans can contain literal values from the application
 (unless `pg_stat_monitor.pgsm_normalized_query` is on), so the API is
 protected by the same TLS and basic auth as `/metrics`
 (`--web.config.file`). Turn it off with `--web.query-api=false`.
+
+### MCP server for AI assistants
+
+With `--web.mcp`, the exporter also serves the same data over the
+[Model Context Protocol](https://modelcontextprotocol.io) on `/mcp`, so
+an assistant such as Claude, Copilot or Cursor can answer "what got slow
+in the last hour, and why?" from your database's own statistics. Three
+read-only tools:
+
+| Tool | Answers |
+|---|---|
+| `top_queries` | Which queries use the most execution time (calls, total and mean time, plan changes) |
+| `plan_changes` | Which queries changed execution plan, most changes first |
+| `get_query` | SQL text, plan, relations, users and applications behind a `queryid` |
+
+```bash
+claude mcp add --transport http pgsm http://localhost:9188/mcp
+```
+
+The tools never run SQL the client chooses, and the `queryid` they return
+is the `queryid` label of the metrics, so the assistant can go on to query
+Prometheus for history. Off by default; it is protected like the query
+API. See [MCP server](https://naeem-akhter.github.io/pgsm_exporter/mcp/).
 
 ## Optional modules
 

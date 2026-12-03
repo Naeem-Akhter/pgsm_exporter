@@ -24,6 +24,7 @@ import (
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/mcpserver"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/otlp"
 )
@@ -66,6 +67,8 @@ func main() {
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
 		"Serve /api/v1/queries: SQL text, plans and users of a queryid, as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
+	mcpOn := flag.Bool("web.mcp", false,
+		"Serve /mcp: a read-only Model Context Protocol server, so an AI assistant can ask for the top queries, plan changes and the SQL behind a queryid. Same data and protection as --web.query-api")
 	otlpEndpoint := flag.String("otlp.endpoint", os.Getenv("PGSM_EXPORTER_OTLP_ENDPOINT"),
 		"Also push metrics over OTLP/HTTP to this URL, e.g. http://otel-collector:4318/v1/metrics; headers and TLS follow the OTEL_EXPORTER_OTLP_* environment variables (env PGSM_EXPORTER_OTLP_ENDPOINT; empty disables)")
 	otlpInterval := flag.Duration("otlp.interval", 30*time.Second,
@@ -170,9 +173,14 @@ func main() {
 		{Address: "metrics", Text: "Metrics"},
 		{Address: "-/healthy", Text: "Health"},
 	}
+	queries := api.NewQueries(src, coll, *timeout, logger)
 	if *queryAPI {
-		mux.Handle("/api/v1/", api.New(src, coll, *timeout, logger))
+		mux.Handle("/api/v1/", api.New(queries))
 		links = append(links, web.LandingLinks{Address: "api/v1/queries", Text: "Tracked queries (JSON)"})
+	}
+	if *mcpOn {
+		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(queries, version.Version)))
+		logger.Info("serving MCP", "path", "/mcp")
 	}
 	landing, err := web.NewLandingPage(web.LandingConfig{
 		Name:        program,

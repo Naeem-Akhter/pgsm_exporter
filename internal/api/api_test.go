@@ -56,7 +56,7 @@ func TestQuery(t *testing.T) {
 		-9007199254740993: {QueryID: -9007199254740993, Query: "SELECT 1", Command: "SELECT",
 			Databases: []string{"app"}, Users: []string{"alice"}, LastSeen: seen},
 	}}
-	h := New(lookup, fakeTracker{}, time.Second, quiet)
+	h := New(NewQueries(lookup, fakeTracker{}, time.Second, quiet))
 
 	tests := []struct {
 		name, path string
@@ -94,10 +94,10 @@ func TestQuery(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	h := New(&fakeLookup{}, fakeTracker{
+	h := New(NewQueries(&fakeLookup{}, fakeTracker{
 		{Datname: "app", Username: "alice", QueryID: 1, Calls: 10, ExecTimeSeconds: 2.5, PlanChanges: 1},
 		{Datname: "app", Username: "bob", QueryID: 2, Calls: 1, ExecTimeSeconds: 0.1},
-	}, time.Second, quiet)
+	}, time.Second, quiet))
 
 	code, body := get(t, h, "/api/v1/queries?limit=1")
 	want := `[{"queryid":"1","datname":"app","username":"alice","calls":10,"exec_time_seconds":2.5,"plan_changes":1}]`
@@ -108,7 +108,7 @@ func TestList(t *testing.T) {
 		t.Errorf("limit=0: %d, want 400", code)
 	}
 	// An empty list is [], not null.
-	if _, body := get(t, New(&fakeLookup{}, fakeTracker{}, time.Second, quiet), "/api/v1/queries"); body != "[]" {
+	if _, body := get(t, New(NewQueries(&fakeLookup{}, fakeTracker{}, time.Second, quiet)), "/api/v1/queries"); body != "[]" {
 		t.Errorf("empty list = %s, want []", body)
 	}
 }

@@ -46,6 +46,7 @@ spec:
             - --pgsm.rank-half-life={{ .Values.config.rankHalfLife }}
             - --scrape.timeout={{ .Values.config.scrapeTimeout }}
             - --web.query-api={{ .Values.config.queryAPI }}
+            - --web.mcp={{ .Values.config.mcp }}
             {{- with .Values.config.groupBy }}
             - --pgsm.group-by={{ . }}
             {{- end }}
