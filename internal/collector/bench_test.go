@@ -48,7 +48,7 @@ type benchSource struct {
 	bucket int
 }
 
-func (s *benchSource) PGSMVersion(ctx context.Context) (string, error) { return "2.4.1", nil }
+func (s *benchSource) PGSMVersion(context.Context) (string, error) { return "2.4.1", nil }
 
 func (s *benchSource) CompletedBuckets(_ context.Context, _ time.Time) ([]QueryStat, error) {
 	s.bucket++
