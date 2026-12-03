@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased (v0.4.0)
+## v0.4.0 (2026-12-03)
 
 ### Added
 - Optional modules: `--collector.<module>` flags, per-scrape detection of
