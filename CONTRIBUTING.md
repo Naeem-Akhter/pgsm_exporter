@@ -27,7 +27,7 @@ docker compose up -d --build             # full demo with Prometheus and Grafana
 
 ```bash
 go test -race ./...                      # unit tests, no database
-go test -race -tags integration ./...    # real SQL against the extension, needs Docker
+go test -p 1 -race -tags integration ./...  # real SQL against the extension, needs Docker
 go vet ./... && go vet -tags integration ./...
 golangci-lint run                        # v2, same version as CI
 make -C mixin                            # regenerate rules and dashboard
