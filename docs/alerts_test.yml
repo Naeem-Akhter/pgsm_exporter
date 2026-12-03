@@ -1,5 +1,5 @@
-# Unit tests for alerts.yml:  promtool test rules docs/alerts_test.yml
-rule_files: [alerts.yml]
+# Unit tests for alerts.yml (generated from mixin/):  promtool test rules docs/alerts_test.yml
+rule_files: [alerts.yml, rules.yml]
 evaluation_interval: 1m
 
 tests:
@@ -62,7 +62,7 @@ tests:
           - exp_labels: {severity: warning, instance: db1, datname: app, username: u, queryid: "7"}
             exp_annotations:
               runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorplanchangeslower
-              summary: Query 7 in app changed plan and its p99 latency doubled
+              summary: Query 7 in app changed plan and its p99 latency rose 2x
               description: Now 9.91ms. Compare plans with SELECT DISTINCT query_plan FROM pg_stat_monitor WHERE queryid = 7.
 
   - interval: 1m
@@ -80,3 +80,26 @@ tests:
             exp_annotations:
               runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pglocksblockedtoolong
               summary: Sessions in app have waited 4m 30s for a lock held by query 42 (idle in transaction)
+
+  # Recording rules: a query using 0.5 s of execution per second, with
+  # every call under 1 ms.
+  - interval: 1m
+    input_series:
+      - series: pg_stat_monitor_query_exec_time_seconds_total{instance="db1",datname="app",username="u",queryid="7"}
+        values: 0+30x10
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="7",le="0.001"}
+        values: 0+60x10
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="7",le="+Inf"}
+        values: 0+60x10
+    promql_expr_test:
+      - expr: pgsm:query_exec_time_seconds:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pgsm:query_exec_time_seconds:rate5m{instance="db1",datname="app",username="u",queryid="7"}'
+            value: 0.5
+      - expr: pgsm:query_latency_seconds:p50_5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'pgsm:query_latency_seconds:p50_5m{instance="db1",datname="app",username="u",queryid="7"}'
+            value: 0.0005
+

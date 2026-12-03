@@ -86,6 +86,7 @@ services:
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./docs/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./docs/rules.yml:/etc/prometheus/rules.yml:ro
     ports:
       - "9090:9090"
     depends_on:

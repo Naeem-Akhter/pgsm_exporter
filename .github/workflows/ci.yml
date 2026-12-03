@@ -70,10 +70,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # docs/alerts.yml, docs/rules.yml, the Helm chart's copies and the
+      # Grafana dashboard are generated from mixin/.
+      - name: Generated files are up to date
+        run: |
+          make -C mixin
+          git diff --exit-code || { echo "Run 'make -C mixin' and commit the result."; exit 1; }
       - name: promtool
         run: |
           docker run --rm -v "$PWD/docs":/d -w /d --entrypoint promtool \
-            prom/prometheus:v3.16.0 check rules alerts.yml
+            prom/prometheus:v3.16.0 check rules alerts.yml rules.yml
           docker run --rm -v "$PWD/docs":/d -w /d --entrypoint promtool \
             prom/prometheus:v3.16.0 test rules alerts_test.yml
 
@@ -162,8 +171,6 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
-      - name: Alert rules in the chart match docs/alerts.yml
-        run: diff docs/alerts.yml deploy/helm/pgsm-exporter/files/alerts.yml
       - name: Lint and validate
         run: |
           chart=deploy/helm/pgsm-exporter

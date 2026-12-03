@@ -21,6 +21,16 @@ of the public interface.
 - Helm chart (`deploy/helm/pgsm-exporter`) with ServiceMonitor and
   PrometheusRule, installed on kind in CI; Kubernetes guide for
   CloudNativePG and the Percona Operator.
+- Monitoring mixin (`mixin/`) as the source of the alerts, new recording
+  rules (`docs/rules.yml`: per-query p50/p95/p99, load, errors, average
+  active sessions) and the dashboard, which now has a data source
+  variable; CI checks generated files are current. Guide for running
+  next to PMM.
+
+### Changed
+- Alert annotations now point to the query API, and
+  `PgStatMonitorPlanChangeSlower`'s summary says "rose 2x" (the factor is
+  configurable).
 
 ## v0.3.0 (2026-12-02)
 

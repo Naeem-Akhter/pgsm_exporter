@@ -1,0 +1,16 @@
+# Generated from mixin/ by `make -C mixin`; do not edit.
+groups:
+- name: "pgsm_exporter.rules"
+  rules:
+  - expr: "sum by (instance, datname, username, queryid) (rate(pg_stat_monitor_query_exec_time_seconds_total{}[5m]))"
+    record: "pgsm:query_exec_time_seconds:rate5m"
+  - expr: "histogram_quantile(0.50, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[5m])))"
+    record: "pgsm:query_latency_seconds:p50_5m"
+  - expr: "histogram_quantile(0.95, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[5m])))"
+    record: "pgsm:query_latency_seconds:p95_5m"
+  - expr: "histogram_quantile(0.99, sum by (instance, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{}[5m])))"
+    record: "pgsm:query_latency_seconds:p99_5m"
+  - expr: "sum by (instance, sqlcode) (rate(pg_stat_monitor_errors_total{}[5m]))"
+    record: "pgsm:errors:rate5m"
+  - expr: "sum by (instance, event_type) (rate(pg_wait_sampling_seconds_total{}[5m]))"
+    record: "pgsm:wait_sampling_active_sessions:rate5m"

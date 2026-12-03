@@ -30,7 +30,8 @@ go test -race ./...                      # unit tests, no database
 go test -race -tags integration ./...    # real SQL against the extension, needs Docker
 go vet ./... && go vet -tags integration ./...
 golangci-lint run                        # v2, same version as CI
-promtool test rules docs/alerts_test.yml # alert rules
+make -C mixin                            # regenerate rules and dashboard
+promtool test rules docs/alerts_test.yml # alert and recording rules
 mkdocs build --strict                    # docs site (pip install mkdocs-material)
 ```
 
@@ -50,8 +51,9 @@ mkdocs build --strict                    # docs site (pip install mkdocs-materia
 ## Pull requests
 
 - One feature or fix per PR, with tests.
-- Changed `docs/alerts.yml`? Copy it to
-  `deploy/helm/pgsm-exporter/files/alerts.yml` (CI checks they match).
+- Alerts, recording rules and the dashboard are generated: edit
+  `mixin/` (or export the dashboard over `mixin/dashboards/pgsm.json`),
+  run `make -C mixin` and commit the result. CI checks it is up to date.
 - Update `README.md` and the docs site (`docs/`) for any new metric or flag,
   and `CHANGELOG.md` under "Unreleased".
 - Commit messages: a short imperative subject ("Add ..."), then why.
