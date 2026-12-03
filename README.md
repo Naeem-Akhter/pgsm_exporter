@@ -89,8 +89,16 @@ sha256sum --ignore-missing -c checksums.txt
 
 ### Snap
 
-The snap is not in the Snap Store yet. To build it and install it locally
-(on Ubuntu, `snapcraft` builds in an LXD container):
+Install from the [Snap Store](https://snapcraft.io/pgsm-exporter), for
+amd64 and arm64:
+
+```bash
+sudo snap install pgsm-exporter             # latest release (stable)
+sudo snap install pgsm-exporter --edge      # latest commit on main
+```
+
+To build it yourself instead (on Ubuntu, `snapcraft` builds in an LXD
+container):
 
 ```bash
 sudo snap install snapcraft --classic
@@ -592,13 +600,14 @@ and [SECURITY.md](SECURITY.md) to report a vulnerability.
 CI (GitHub Actions) runs golangci-lint, `go vet`, govulncheck, unit and integration tests,
 builds the binary, builds and smoke-tests the Docker image, builds the
 release packages and the multi-arch release image without publishing
-them, smoke-tests that image, and builds the snap and checks
-that its service starts under strict confinement.
+them, smoke-tests that image. A separate Snap workflow builds the snap on amd64
+and arm64, checks that its service starts under strict confinement, and
+releases it to the Snap Store: `edge` from `main`, `stable` from version
+tags.
 
 ## Roadmap
 
-- Packaging: publish the snap to the Snap Store; signed `.deb`/`.rpm`
-  packages and an APT repository.
+- Packaging: signed `.deb`/`.rpm` packages and an APT repository.
 - A ClickHouse sink for per-query history: Prometheus for low-cardinality
   health metrics, ClickHouse for high-cardinality query analytics (the idea
   behind PMM Query Analytics).

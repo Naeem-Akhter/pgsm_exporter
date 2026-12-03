@@ -157,39 +157,6 @@ jobs:
             -f Dockerfile.release -t pgsm_exporter:release-ci ctx
           docker run --rm pgsm_exporter:release-ci --version
 
-  # Builds the snap and checks that the service starts under strict
-  # confinement, which needs AppArmor and so a real Ubuntu host.
-  snap:
-    # core24 is Ubuntu 24.04, so the runner itself is a matching build
-    # environment and --destructive-mode can build on it without LXD.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0 # git describe needs the tags for the version
-      # Every step that downloads from the Snap Store is retried: the Store
-      # sometimes times out or resets connections from GitHub's runners.
-      - name: Build
-        run: |
-          retry() {
-            for attempt in 1 2 3 4 5; do
-              "$@" && return 0
-              echo "attempt $attempt failed: $*"
-              sleep $((attempt * 15))
-            done
-            return 1
-          }
-          retry sudo snap install snapcraft --classic
-          retry sudo snapcraft pack --destructive-mode
-      - name: Install and smoke test
-        run: |
-          sudo snap install --dangerous ./pgsm-exporter_*.snap
-          pgsm-exporter --version
-          # No database here: the service must still start, listen and
-          # report pg_up 0, which proves the network-bind plug works.
-          sudo snap set pgsm-exporter dsn=postgres://nobody@127.0.0.1:1/postgres
-          curl -sf --retry 10 --retry-all-errors --retry-delay 1 localhost:9188/metrics | grep '^pg_up 0'
-
   # The Helm chart: lint, schema-validate every template, check the
   # chart's copy of the alert rules, then install it on a kind cluster
   # against a real pg_stat_monitor and scrape it.
