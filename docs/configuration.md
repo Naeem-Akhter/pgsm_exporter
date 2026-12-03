@@ -19,6 +19,7 @@ a container.
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](how-it-works.md#which-queries-are-exported). `0` ranks by total time |
 | `--collector.<module>` | | off | Enable an [optional module](modules.md), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
+| `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |

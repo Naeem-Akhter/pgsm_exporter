@@ -11,7 +11,7 @@
         {
           // Execution seconds per second, per query: its share of the load.
           record: 'pgsm:query_exec_time_seconds:rate5m',
-          expr: 'sum by (%s, datname, username, queryid) (rate(pg_stat_monitor_query_exec_time_seconds_total{%s}[5m]))' % [by, sel],
+          expr: 'sum by (%s, datname, username, queryid) (rate(%s_query_exec_time_seconds_total{%s}[5m]))' % [by, c.querySource, sel],
         },
       ] + [
         {

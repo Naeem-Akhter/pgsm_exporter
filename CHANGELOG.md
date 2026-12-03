@@ -7,6 +7,13 @@ of the public interface.
 
 ## Unreleased
 
+### Added
+- `pg_stat_statements` module (`--collector.pg_stat_statements`):
+  `pg_stat_statements_query_*_total` with the same suffixes, labels and
+  `queryid` as the pg_stat_monitor metrics, totals that survive resets
+  and evictions, and `pg_stat_statements_dealloc`. The mixin's
+  `querySource` setting points the dashboard and recording rules at it.
+
 ### Changed
 - Docs: when plan capture fills pg_stat_monitor's shared memory it stops
   recording new entries, which is its expected behavior; the remedies

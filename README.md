@@ -161,6 +161,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
+| `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--version` | | | Print version information and exit |
@@ -444,6 +445,7 @@ while the rest of the scrape carries on.
 |---|---|---|
 | `activity` | `pg_stat_activity`, `pg_locks`, `pg_blocking_pids()` | `pg_stat_activity_sessions{datname,state,wait_event_type}`; `pg_stat_activity_query_sessions{datname,queryid,state,wait_event_type}` (non-idle sessions per query, top `--collector.activity.top-n`); `pg_locks_blocked_sessions` and `pg_locks_blocked_max_wait_seconds` `{datname,blocking_queryid,blocking_state}` |
 | `wait_sampling` | `pg_wait_sampling_profile` ([pg_wait_sampling](https://github.com/postgrespro/pg_wait_sampling), preloaded and created) | `pg_wait_sampling_seconds_total{event_type,event}`; `pg_wait_sampling_query_seconds_total{queryid,event_type}` (top `--collector.wait_sampling.top-n`); `pg_wait_sampling_profile_period_seconds` |
+| `pg_stat_statements` | `pg_stat_statements` (preloaded and created) | `pg_stat_statements_query_{calls,exec_time_seconds,rows,shared_blks_hit,shared_blks_read}_total{datname,username,queryid}` (top `--collector.pg_stat_statements.top-n`); `pg_stat_statements_dealloc`; `pg_stat_statements_stats_reset_timestamp_seconds` |
 
 **activity.** `queryid` here is PostgreSQL's `query_id`, which is the same
 value as pg_stat_monitor's `queryid` (checked by an integration test), so
@@ -459,6 +461,19 @@ locked) do not have a query id yet, so they count in
 `pg_stat_activity_sessions` but not per query.
 `pg_blocking_pids()` briefly takes the lock manager's locks, so it is only
 called for sessions already waiting on a lock.
+
+**pg_stat_statements.** For servers without pg_stat_monitor (most
+managed services offer only pg_stat_statements), or next to it. The
+metrics mirror `pg_stat_monitor_query_*`: same suffixes, same labels, and
+the same `queryid`, since both extensions use PostgreSQL's `query_id`
+(an integration test checks this). Set `querySource:
+'pg_stat_statements'` in the [mixin](mixin/) to point the dashboard and
+recording rules at them. Latency histograms, errors, plan changes and
+workload attribution need pg_stat_monitor. pg_stat_statements' counters
+are cumulative but reset with `pg_stat_statements_reset()` and when an
+entry is evicted; the exporter builds its own totals from each entry's
+increase, so `rate()` stays correct. A rising
+`pg_stat_statements_dealloc` means `pg_stat_statements.max` is too small.
 
 **wait_sampling.** pg_wait_sampling samples every process every
 `profile_period` (10 ms) and counts samples per wait event and query.

@@ -20,6 +20,7 @@ local pgsm = (import 'github.com/Naeem-Akhter/pgsm_exporter/mixin/mixin.libsonne
     pgsmSelector: 'job="pgsm"',        // only this exporter's series
     instanceLabels: 'cluster, instance', // what identifies one server
     lockWaitSeconds: 120,
+    // querySource: 'pg_stat_statements',  // servers without pg_stat_monitor
   },
 };
 {
