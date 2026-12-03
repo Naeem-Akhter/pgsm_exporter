@@ -80,3 +80,19 @@ groups:
     for: "2m"
     labels:
       severity: "warning"
+  - alert: "PgTransactionIDWraparoundRisk"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgtransactionidwraparoundrisk"
+      summary: "Database {{ $labels.datname }} on {{ $labels.instance }} has unfrozen transaction IDs {{ $value | humanize }} old"
+    expr: "max by (instance, datname) (pg_database_frozen_xid_age{}) > 1000000000"
+    for: "30m"
+    labels:
+      severity: "warning"
+  - alert: "PgConnectionsNearMax"
+    annotations:
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgconnectionsnearmax"
+      summary: "{{ $value | humanizePercentage }} of max_connections in use on {{ $labels.instance }}"
+    expr: "max by (instance) (pg_connections{}) / max by (instance) (pg_connections_max{}) > 0.90000000000000002"
+    for: "10m"
+    labels:
+      severity: "warning"

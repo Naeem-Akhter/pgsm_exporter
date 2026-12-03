@@ -23,6 +23,8 @@
     minCallsPerSecond: 0.1,  // ignore queries that rarely run
     errorRatePerSecond: 1,
     lockWaitSeconds: 60,
+    xidAgeWarning: 1000000000,  // health module; the server stops near 2^31
+    connectionsUsedRatio: 0.9,  // health module
 
     dashboardUID: 'pgsm-exporter',
     dashboardTitle: 'pg_stat_monitor (pgsm_exporter)',

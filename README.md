@@ -161,6 +161,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
+| `--collector.health.tables-top-n` | | `10` | Tables the health module exports dead tuples for, most first |
 | `--collector.custom.config` | | (none) | YAML file of SQL queries for the custom module; see [docs/custom-queries.example.yml](docs/custom-queries.example.yml) |
 | `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
@@ -448,6 +449,7 @@ while the rest of the scrape carries on.
 | `wait_sampling` | `pg_wait_sampling_profile` ([pg_wait_sampling](https://github.com/postgrespro/pg_wait_sampling), preloaded and created) | `pg_wait_sampling_seconds_total{event_type,event}`; `pg_wait_sampling_query_seconds_total{queryid,event_type}` (top `--collector.wait_sampling.top-n`); `pg_wait_sampling_profile_period_seconds` |
 | `pg_stat_statements` | `pg_stat_statements` (preloaded and created) | `pg_stat_statements_query_{calls,exec_time_seconds,rows,shared_blks_hit,shared_blks_read}_total{datname,username,queryid}` (top `--collector.pg_stat_statements.top-n`); `pg_stat_statements_dealloc`; `pg_stat_statements_stats_reset_timestamp_seconds` |
 | `custom` | your SQL, from a YAML file (`--collector.custom.config`) | metrics you name; `pgsm_exporter_custom_query_up`, `_errors_total`, `pgsm_exporter_custom_series_dropped_total` per query |
+| `health` | `pg_stat_database`, `pg_stat_checkpointer` (or `pg_stat_bgwriter` before 17), `pg_stat_replication`, `pg_stat_user_tables`, `pg_database` | about twenty server metrics: connections, transactions, cache, temp files, deadlocks, database size, transaction ID age, checkpoints, replication lag, autovacuum workers, dead tuples |
 
 **activity.** `queryid` here is PostgreSQL's `query_id`, which is the same
 value as pg_stat_monitor's `queryid` (checked by an integration test), so
@@ -476,6 +478,14 @@ are cumulative but reset with `pg_stat_statements_reset()` and when an
 entry is evicted; the exporter builds its own totals from each entry's
 increase, so `rate()` stays correct. A rising
 `pg_stat_statements_dealloc` means `pg_stat_statements.max` is too small.
+
+**health.** A curated set of about twenty server metrics, so a small
+setup can run one exporter: connections against `max_connections`,
+commits and rollbacks, cache hits, temp bytes, deadlocks, database size,
+transaction ID age (wraparound), checkpoints, replication lag on both
+sides, autovacuum workers and the tables with most dead tuples. It is
+not a replacement for postgres_exporter's catalog; it comes with the
+`PgTransactionIDWraparoundRisk` and `PgConnectionsNearMax` alerts.
 
 **custom.** Your own SQL as metrics, from a YAML file, for anything the
 built-in collectors do not cover (a replication slot, a business table,

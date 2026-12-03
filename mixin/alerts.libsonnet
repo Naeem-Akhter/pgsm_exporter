@@ -118,6 +118,29 @@
             summary: 'Sessions in {{ $labels.datname }} have waited {{ $value | humanizeDuration }} for a lock held by query {{ $labels.blocking_queryid }} ({{ $labels.blocking_state }})',
           },
         },
+        {
+          // Needs --collector.health. Autovacuum normally freezes rows long
+          // before this; something is holding it back.
+          alert: 'PgTransactionIDWraparoundRisk',
+          expr: 'max by (%s, datname) (pg_database_frozen_xid_age{%s}) > %s' % [by, sel, c.xidAgeWarning],
+          'for': '30m',
+          labels: { severity: 'warning' },
+          annotations: {
+            runbook_url: runbook('PgTransactionIDWraparoundRisk'),
+            summary: 'Database {{ $labels.datname }} on {{ $labels.instance }} has unfrozen transaction IDs {{ $value | humanize }} old',
+          },
+        },
+        {
+          // Needs --collector.health.
+          alert: 'PgConnectionsNearMax',
+          expr: 'max by (%(by)s) (pg_connections{%(sel)s}) / max by (%(by)s) (pg_connections_max{%(sel)s}) > %(ratio)s' % { by: by, sel: sel, ratio: c.connectionsUsedRatio },
+          'for': '10m',
+          labels: { severity: 'warning' },
+          annotations: {
+            runbook_url: runbook('PgConnectionsNearMax'),
+            summary: '{{ $value | humanizePercentage }} of max_connections in use on {{ $labels.instance }}',
+          },
+        },
       ],
     }],
   },

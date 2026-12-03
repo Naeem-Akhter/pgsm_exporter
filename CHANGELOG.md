@@ -18,7 +18,13 @@ of the public interface.
   own timeout, extension and version requirements and a series cap;
   example in `docs/custom-queries.example.yml`. The exporter refuses to
   start with an invalid file.
-- Helm chart 0.2.0: `modules.pgStatStatements` and `customQueries`
+- `health` module (`--collector.health`): about twenty curated server
+  metrics (connections, transactions, cache, temp files, deadlocks, size,
+  transaction ID age, checkpoints on PostgreSQL 14 to 18, replication
+  lag, autovacuum, dead tuples) and the `PgTransactionIDWraparoundRisk`
+  and `PgConnectionsNearMax` alerts. The custom example's metrics now use
+  a `custom_` prefix.
+- Helm chart 0.2.0: `modules.pgStatStatements`, `modules.health` and `customQueries`
   (stored in a ConfigMap; the pod restarts when it changes).
 
 ### Changed

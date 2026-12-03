@@ -32,6 +32,7 @@ modules:
   activity: false
   waitSampling: false
   pgStatStatements: false
+  health: false
 
 # Custom SQL queries (the custom module). When set, the chart stores them
 # in a ConfigMap and enables --collector.custom. Same format as

@@ -7,6 +7,7 @@ modules:
   activity: true
   waitSampling: true
   pgStatStatements: true
+  health: true
 customQueries:
   queries:
     - name: database_size

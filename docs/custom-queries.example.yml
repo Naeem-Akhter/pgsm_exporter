@@ -4,7 +4,8 @@
 # Each query runs in a read-only transaction with its own statement
 # timeout. Label columns become labels (as text); metric columns must be
 # numeric, and rows where one is NULL are skipped. Metric names may not
-# use the exporter's own prefixes (pgsm_exporter_, pg_stat_monitor_, ...).
+# use the exporter's own prefixes (pgsm_exporter_, pg_stat_monitor_, ...);
+# a prefix of your own, like custom_ here, keeps them apart.
 queries:
   - name: replication_slots
     sql: |
@@ -15,20 +16,24 @@ queries:
     labels: [slot_name, slot_type]
     metrics:
       - column: retained_bytes
-        name: pg_replication_slot_retained_wal_bytes
+        name: custom_replication_slot_retained_wal_bytes
         help: WAL the slot keeps on disk; grows without bound if its consumer is gone.
       - column: active
-        name: pg_replication_slot_active
+        name: custom_replication_slot_active
         help: Whether a consumer is connected to the slot.
 
-  - name: database_size
-    sql: SELECT datname, pg_database_size(datname) AS bytes FROM pg_database WHERE datallowconn
-    labels: [datname]
+  - name: largest_tables
+    sql: |
+      SELECT schemaname, relname, pg_total_relation_size(relid) AS bytes
+      FROM pg_stat_user_tables
+      ORDER BY bytes DESC
+      LIMIT 10
+    labels: [schemaname, relname]
     metrics:
       - column: bytes
-        name: pg_database_size_bytes
-        help: Disk space used by the database.
-    max_series: 50
+        name: custom_table_total_size_bytes
+        help: Table size including indexes and TOAST, for the 10 largest tables.
+    max_series: 10
 
   - name: oldest_transaction
     sql: |
@@ -37,7 +42,7 @@ queries:
       WHERE backend_type = 'client backend' AND xact_start IS NOT NULL
     metrics:
       - column: seconds
-        name: pg_oldest_transaction_age_seconds
+        name: custom_oldest_transaction_age_seconds
         help: Age of the oldest open client transaction; long ones block vacuum.
 
   # Runs only where pg_stat_statements is created.
@@ -47,6 +52,6 @@ queries:
     sql: SELECT count(*) AS entries FROM pg_stat_statements(false)
     metrics:
       - column: entries
-        name: pg_statements_entries
+        name: custom_pg_stat_statements_entries
         help: Entries currently in pg_stat_statements (compare with pg_stat_statements.max).
     timeout: 1s

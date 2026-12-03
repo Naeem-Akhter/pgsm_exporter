@@ -26,7 +26,7 @@ func TestLoadCustomConfigExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Queries) != 4 || cfg.Queries[1].MaxSeries != 50 || cfg.Queries[0].MaxSeries != 100 {
+	if len(cfg.Queries) != 4 || cfg.Queries[1].MaxSeries != 10 || cfg.Queries[0].MaxSeries != 100 {
 		t.Errorf("unexpected config: %+v", cfg.Queries)
 	}
 }

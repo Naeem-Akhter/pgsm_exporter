@@ -177,7 +177,7 @@ queries:
     labels: [slot_name]                  # columns that become labels (as text)
     metrics:
       - column: retained_bytes           # numeric column
-        name: pg_replication_slot_retained_wal_bytes
+        name: custom_replication_slot_retained_wal_bytes
         type: gauge                      # or counter
         help: WAL the slot keeps on disk.
     requires_extension: ""               # skip unless this extension is created
@@ -207,3 +207,42 @@ Rows where a metric column is NULL are skipped.
 | `pgsm_exporter_custom_query_up{query}` | 1 if the query ran this scrape, 0 if it failed; absent when skipped for its requirements |
 | `pgsm_exporter_custom_query_errors_total{query}` | Failed runs |
 | `pgsm_exporter_custom_series_dropped_total{query}` | Rows dropped for `max_series` or duplicate labels |
+
+## health
+
+A curated set of server metrics, so a small setup can run this one
+exporter. It deliberately stays small; for a full catalog run
+[postgres_exporter](https://github.com/prometheus-community/postgres_exporter)
+next to it. Everything is read in one read-only transaction with
+`pg_read_all_stats`.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `pg_in_recovery` | | 1 on a standby |
+| `pg_postmaster_start_time_seconds` | | Server start time |
+| `pg_connections`, `pg_connections_max` | | Client connections and `max_connections` |
+| `pg_autovacuum_workers_running` | | Autovacuum workers now |
+| `pg_stat_database_xact_commit_total`, `_xact_rollback_total` | `datname` | Transactions |
+| `pg_stat_database_blks_hit_total`, `_blks_read_total` | `datname` | Cache hits and reads |
+| `pg_stat_database_temp_bytes_total` | `datname` | Temporary file writes (work_mem spills) |
+| `pg_stat_database_deadlocks_total`, `_conflicts_total` | `datname` | Deadlocks, recovery conflicts |
+| `pg_database_size_bytes` | `datname` | Disk space |
+| `pg_database_frozen_xid_age` | `datname` | Transaction ID age, for wraparound |
+| `pg_checkpoints_timed_total`, `pg_checkpoints_requested_total` | | Checkpoints by cause (`pg_stat_checkpointer` on 17+, `pg_stat_bgwriter` before) |
+| `pg_checkpoint_write_seconds_total`, `pg_checkpoint_sync_seconds_total`, `pg_checkpoint_buffers_written_total` | | Checkpoint work |
+| `pg_replication_replay_lag_seconds`, `pg_replication_replay_lag_bytes` | `application_name`, `state` | On a primary, per standby |
+| `pg_replication_replay_delay_seconds` | | On a standby: time since the last replayed commit |
+| `pg_table_dead_tuples` | `schemaname`, `relname` | The `--collector.health.tables-top-n` (10) tables with most dead tuples, in the connected database |
+
+```promql
+# Cache hit ratio per database
+sum by (datname) (rate(pg_stat_database_blks_hit_total[5m]))
+  / sum by (datname) (rate(pg_stat_database_blks_hit_total[5m]) + rate(pg_stat_database_blks_read_total[5m]))
+
+# Requested checkpoints: max_wal_size too small for the write rate
+rate(pg_checkpoints_requested_total[1h])
+```
+
+Alerts: [PgTransactionIDWraparoundRisk](runbooks/index.md#pgtransactionidwraparoundrisk)
+and [PgConnectionsNearMax](runbooks/index.md#pgconnectionsnearmax). Custom
+queries may not reuse these metric names.

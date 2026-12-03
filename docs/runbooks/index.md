@@ -147,3 +147,47 @@ pile-up can exhaust connections and take the application down.
 `idle_in_transaction_session_timeout`, give DDL a `lock_timeout`, and keep
 transactions short in the application.
 
+## PgTransactionIDWraparoundRisk
+
+**Meaning.** With `--collector.health`: a database has rows with
+transaction IDs over a billion transactions old. PostgreSQL must freeze
+them before the 32-bit counter wraps; near 2 billion it stops accepting
+writes to protect the data.
+
+**Diagnose.** Autovacuum freezes rows on its own, so something is
+stopping it. In the affected database:
+
+```sql
+-- Tables holding the oldest IDs
+SELECT relname, age(relfrozenxid) FROM pg_class
+WHERE relkind IN ('r', 'm', 't') ORDER BY 2 DESC LIMIT 10;
+-- What can hold the horizon back
+SELECT pid, state, xact_start, backend_xmin FROM pg_stat_activity
+WHERE backend_xmin IS NOT NULL ORDER BY age(backend_xmin) DESC LIMIT 5;
+SELECT slot_name, xmin, catalog_xmin FROM pg_replication_slots;
+SELECT gid, prepared FROM pg_prepared_xacts;
+```
+
+Long transactions, abandoned replication slots and forgotten prepared
+transactions are the usual causes.
+
+**Fix.** Remove the blocker, then `VACUUM (FREEZE, VERBOSE)` the oldest
+tables. Make sure autovacuum is on and not throttled too hard for the
+write rate.
+
+## PgConnectionsNearMax
+
+**Meaning.** With `--collector.health`: more than 90% of
+`max_connections` are in use for 10 minutes. New connections will soon
+fail with `53300 too many connections`.
+
+**Diagnose.** Who holds them:
+`SELECT usename, application_name, state, count(*) FROM pg_stat_activity
+GROUP BY 1, 2, 3 ORDER BY 4 DESC;`. Many `idle` connections point to
+oversized application pools; many `idle in transaction` to an
+application bug.
+
+**Fix.** Put a connection pooler (PgBouncer) in front, shrink
+application pools, set `idle_in_transaction_session_timeout`. Raising
+`max_connections` costs memory per connection; prefer pooling.
+

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +120,9 @@ func (c *CustomConfig) validate() error {
 				if strings.HasPrefix(m.Name, p) {
 					return fmt.Errorf("query %q: metric %q uses the exporter's reserved prefix %q", q.Name, m.Name, p)
 				}
+			}
+			if slices.Contains(healthMetricNames, m.Name) {
+				return fmt.Errorf("query %q: metric %q is a health module metric", q.Name, m.Name)
 			}
 			metricNames[m.Name] = true
 			if m.Type == "" {

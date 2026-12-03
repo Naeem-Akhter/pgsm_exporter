@@ -23,7 +23,7 @@ helm install pgsm pgsm_exporter/deploy/helm/pgsm-exporter \
 | `database.existingSecret` / `database.dsnKey` | `""` / `dsn` | Secret and key holding the DSN (recommended) |
 | `database.dsn` | `""` | DSN in plain values; the chart creates a Secret. Avoid in Git. |
 | `config.*` | see `values.yaml` | `topN`, `histogramTopN`, `errorsTopN`, `rankHalfLife`, `groupBy`, `queryAPI`, `scrapeTimeout` |
-| `modules.activity`, `modules.waitSampling`, `modules.pgStatStatements` | `false` | [Optional modules](modules.md) |
+| `modules.activity`, `modules.waitSampling`, `modules.pgStatStatements`, `modules.health` | `false` | [Optional modules](modules.md) |
 | `customQueries` | `{}` | [Custom SQL](modules.md#custom) in the module's YAML format; stored in a ConfigMap and enables `--collector.custom` |
 | `webConfigSecret` | `""` | Secret with `web.yml` for TLS and basic auth; probes switch to HTTPS |
 | `serviceMonitor.enabled`, `prometheusRule.enabled` | `false` | Prometheus Operator resources; the rule is the project's [alert rules](runbooks/index.md) |
