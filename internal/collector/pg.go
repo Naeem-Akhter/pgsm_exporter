@@ -301,7 +301,9 @@ newest AS (
     SELECT * FROM r ORDER BY bucket_start_time DESC LIMIT 1
 )
 SELECT newest.query,
-       coalesce(newest.cmd_type_text, ''),
+       -- Some rows of older pg_stat_monitor releases leave it empty.
+       coalesce((SELECT cmd_type_text FROM r
+                 WHERE cmd_type_text <> '' ORDER BY bucket_start_time DESC LIMIT 1), ''),
        coalesce(newest.relations, '{}'),
        coalesce((SELECT query_plan FROM r
                  WHERE query_plan <> '' ORDER BY bucket_start_time DESC LIMIT 1), ''),

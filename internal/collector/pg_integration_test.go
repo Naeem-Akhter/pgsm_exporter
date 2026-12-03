@@ -234,7 +234,8 @@ func TestIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer conn.Release()
+		// The SETs below must not leak into later subtests through the pool.
+		defer func() { _, _ = conn.Exec(ctx, "RESET ALL"); conn.Release() }()
 		exec := func(sql string, args ...any) {
 			t.Helper()
 			if _, err := conn.Exec(ctx, sql, args...); err != nil {
@@ -275,7 +276,8 @@ func TestIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer conn.Release()
+		// The SETs below must not leak into later subtests through the pool.
+		defer func() { _, _ = conn.Exec(ctx, "RESET ALL"); conn.Release() }()
 		for _, sql := range []string{
 			`SET pg_stat_monitor.pgsm_extract_comments = on`,
 			`SET application_name = 'pgsm-it-app'`,

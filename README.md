@@ -225,7 +225,19 @@ GRANT pg_read_all_stats TO pgsm_exporter;
 If the extension is missing, the exporter keeps running and reports
 `pg_stat_monitor_installed 0`.
 
-Tested with pg_stat_monitor 2.4.1 on PostgreSQL 18.
+### Compatibility
+
+The integration tests run against each of these combinations in CI:
+
+| PostgreSQL | pg_stat_monitor | Status |
+|---|---|---|
+| 14, 15, 16, 17, 18 | 2.4.1 | Tested in CI |
+| 17 | 2.3.2, 2.2.0 | Tested in CI |
+| any | 2.1.x and older | Not supported: the integration tests fail on 2.1.1 (rows without a command type) |
+
+Optional modules: `activity` needs PostgreSQL 14 or later (`query_id`,
+`pg_locks.waitstart`); `wait_sampling` was tested with pg_wait_sampling
+1.1.11.
 
 ## Metrics
 
@@ -355,9 +367,14 @@ increase(pg_stat_monitor_query_plan_changes_total[1h]) > 0
 # ... and whose p99 latency rose at the same time (see docs/alerts.yml)
 ```
 
-Plan capture costs some CPU per statement and stores each plan's text in
-pg_stat_monitor's shared memory; measure before enabling it on a busy
-server. The `PgStatMonitorPlanChangeSlower` alert in
+Plan capture stores each plan's text in pg_stat_monitor's shared memory,
+one entry per distinct text, and the text includes constants. With
+literal values (no prepared statements) on a busy server this can fill
+pg_stat_monitor's hash table within seconds, after which it stops
+recording ("Hash table is out of memory" in the PostgreSQL log); see
+[Benchmarks](https://naeem-akhter.github.io/pgsm_exporter/benchmarks/).
+Prefer it for applications using prepared statements, and size
+`pg_stat_monitor.pgsm_max` with headroom. The `PgStatMonitorPlanChangeSlower` alert in
 [docs/alerts.yml](docs/alerts.yml) fires when a plan change comes with a
 latency regression.
 

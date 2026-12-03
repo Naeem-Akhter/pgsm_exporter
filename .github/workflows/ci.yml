@@ -65,6 +65,35 @@ jobs:
       - name: Integration tests
         run: go test -race -tags integration ./...
 
+  # The integration tests against every supported PostgreSQL major and
+  # several pg_stat_monitor releases. The default pair (PostgreSQL 18,
+  # pg_stat_monitor 2.4.1) runs in the job above. Keep this list and the
+  # compatibility table in the README in step.
+  compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {pg: "14", pgsm: "2.4.1"}
+          - {pg: "15", pgsm: "2.4.1"}
+          - {pg: "16", pgsm: "2.4.1"}
+          - {pg: "17", pgsm: "2.4.1"}
+          - {pg: "17", pgsm: "2.3.2"}
+          - {pg: "17", pgsm: "2.2.0"}
+    name: compat (PostgreSQL ${{ matrix.pg }}, pg_stat_monitor ${{ matrix.pgsm }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Integration tests
+        env:
+          PGSM_TEST_PG_MAJOR: ${{ matrix.pg }}
+          PGSM_TEST_PGSM_VERSION: ${{ matrix.pgsm }}
+        run: go test -tags integration ./...
+
   # Syntax-checks and unit-tests the alerting rules in docs/.
   rules:
     runs-on: ubuntu-latest

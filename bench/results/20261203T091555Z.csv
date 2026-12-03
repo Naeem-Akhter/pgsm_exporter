@@ -1,0 +1,16 @@
+config,run,tps,latency_ms
+none,1,163348.618784,0.049
+none,2,160842.756184,0.050
+none,3,161435.684325,0.050
+pg_stat_statements,1,136617.716992,0.059
+pg_stat_statements,2,152235.939342,0.053
+pg_stat_statements,3,137982.005952,0.058
+pg_stat_monitor,1,140472.857608,0.057
+pg_stat_monitor,2,137124.675894,0.058
+pg_stat_monitor,3,136092.691800,0.059
+pg_stat_monitor+plans+comments,1,180281.675448,0.044
+pg_stat_monitor+plans+comments,2,180129.084621,0.044
+pg_stat_monitor+plans+comments,3,186357.384568,0.043
+pg_stat_monitor+exporter,1,129623.515258,0.062
+pg_stat_monitor+exporter,2,136771.470520,0.058
+pg_stat_monitor+exporter,3,133976.922325,0.060
