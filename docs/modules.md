@@ -64,3 +64,55 @@ sum by (blocking_queryid, blocking_state) (pg_locks_blocked_sessions)
 # What active sessions are waiting on
 sum by (wait_event_type) (pg_stat_activity_sessions{state="active"})
 ```
+
+## wait_sampling
+
+Reads `pg_wait_sampling_profile` from
+[pg_wait_sampling](https://github.com/postgrespro/pg_wait_sampling)
+(PostgreSQL License, packaged in the PGDG repositories). It needs the
+library preloaded and the extension created in the exporter's database:
+
+```ini
+shared_preload_libraries = 'pg_stat_monitor,pg_wait_sampling'
+```
+
+```sql
+CREATE EXTENSION pg_wait_sampling;   -- SELECT on its views is granted to PUBLIC
+```
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `pg_wait_sampling_seconds_total` | `event_type`, `event` | Time spent per wait event, estimated as samples × `profile_period` |
+| `pg_wait_sampling_query_seconds_total` | `queryid`, `event_type` | Time per query and wait event type; the top `--collector.wait_sampling.top-n` (20) queries by time |
+| `pg_wait_sampling_profile_period_seconds` | | Time one sample stands for |
+
+**Average active sessions.** pg_wait_sampling's worker samples every
+process every `profile_period` (10 ms by default). Samples × period is
+time, so `rate()` of these counters is the average number of sessions in
+that state, the view Oracle calls ASH. A running process is reported as
+`event_type="CPU", event="CPU"`. Idle waits are left out, since they would
+dominate otherwise: background processes in their main loop
+(`event_type="Activity"`), the checkpointer pausing on purpose to spread
+its writes (`CheckpointWriteDelay`), and client sessions waiting for their next
+statement (`ClientRead` outside any query). `ClientRead` inside a query,
+as in `COPY FROM STDIN`, is kept.
+
+```promql
+# Average active sessions by wait event type
+sum by (event_type) (rate(pg_wait_sampling_seconds_total[5m]))
+
+# Where one query spends its time: CPU, I/O, locks, ...
+sum by (event_type) (rate(pg_wait_sampling_query_seconds_total{queryid="<id>"}[5m]))
+```
+
+**Joining with pg_stat_monitor.** With `pg_wait_sampling.profile_queries`
+at its default (`top`), the profile's `queryid` is PostgreSQL's
+`query_id`, which is pg_stat_monitor's `queryid`; an integration test
+checks this with a sleeping query.
+
+**Counters.** The profile is cumulative until someone calls
+`pg_wait_sampling_reset_profile()`. The exporter adds each row's
+increase to its own totals (the first read only sets the baseline), so a
+reset does not reset the exported counters, and history from before the
+exporter started does not appear as a spike. Queries without new samples
+for an hour are dropped from memory.

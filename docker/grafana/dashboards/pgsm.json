@@ -993,6 +993,94 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Average active sessions by wait event type (wait_sampling module)",
+      "description": "rate() of pg_wait_sampling_seconds_total: how many sessions, on average, were in each wait event type. CPU means running. Needs --collector.wait_sampling.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (event_type) (rate(pg_wait_sampling_seconds_total[5m]))",
+          "legendFormat": "{{event_type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "stacking": {
+              "mode": "normal"
+            },
+            "fillOpacity": 40
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Sessions blocked, by blocking query (activity module)",
+      "description": "Sessions waiting for a lock, by the query the blocking session runs (or last ran, when idle in transaction). Needs --collector.activity.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (blocking_queryid, blocking_state) (pg_locks_blocked_sessions)",
+          "legendFormat": "{{blocking_queryid}} ({{blocking_state}})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {},
+          "links": [
+            {
+              "title": "Show SQL and plan for queryid ${__field.labels.blocking_queryid}",
+              "url": "${exporter_url}/api/v1/queries/${__field.labels.blocking_queryid}",
+              "targetBlank": true
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     }
   ],
   "templating": {

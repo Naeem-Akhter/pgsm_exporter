@@ -13,6 +13,11 @@ of the public interface.
 - `activity` module: sessions by state and wait event, per query, and lock
   blocking by the blocking query (`pg_stat_activity_*`, `pg_locks_blocked_*`),
   with the `PgLocksBlockedTooLong` alert.
+- `wait_sampling` module: time per wait event and per query from
+  pg_wait_sampling (`pg_wait_sampling_seconds_total`,
+  `pg_wait_sampling_query_seconds_total`), and a dashboard panel of
+  average active sessions by wait event type. The demo image builds
+  pg_wait_sampling 1.1.11.
 
 ## v0.3.0 (2026-12-02)
 
