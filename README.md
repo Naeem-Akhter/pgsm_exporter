@@ -259,7 +259,7 @@ The integration tests run against each of these combinations in CI:
 
 | PostgreSQL | pg_stat_monitor | Status |
 |---|---|---|
-| 14, 15, 16, 17, 18 | 2.4.1 | Tested in CI |
+| 14, 15, 16, 17, 18, 19 | 2.4.1 | Tested in CI (PostgreSQL 19 needs pg_stat_monitor 2.4.1 or later) |
 | 17 | 2.3.2, 2.2.0 | Tested in CI |
 | any | 2.1.x and older | Not supported: the integration tests fail on 2.1.1 (rows without a command type) |
 
