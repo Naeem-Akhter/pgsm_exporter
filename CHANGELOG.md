@@ -5,14 +5,15 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased
+## v0.6.0 (2026-12-04)
 
 ### Added
 - PostgreSQL 19 support, tested in CI with pg_stat_monitor 2.4.1;
   PostgreSQL 18 joins the compatibility matrix too.
 - MCP server (`--web.mcp`, off by default): `/mcp` serves the tracked
-  queries over the Model Context Protocol with three read-only tools,
-  `top_queries`, `plan_changes` and `get_query`, so AI assistants can
+  queries over the Model Context Protocol with read-only tools
+  (`top_queries`, `plan_changes`, `get_query`, and `snapshot_report`
+  below), so AI assistants can
   investigate slow queries and plan changes. Stateless Streamable HTTP,
   behind the same TLS and basic auth as `/metrics`; cross-site browser
   requests are refused.

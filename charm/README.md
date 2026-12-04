@@ -8,7 +8,7 @@ PostgreSQL metrics from pg_stat_monitor, wired into the
 ```bash
 charmcraft pack                                     # in this directory
 juju deploy ./pgsm-exporter-k8s_amd64.charm \
-  --resource exporter-image=ghcr.io/naeem-akhter/pgsm_exporter:0.5.0
+  --resource exporter-image=ghcr.io/naeem-akhter/pgsm_exporter:0.6.0
 
 # The database to monitor: a Juju secret with a DSN (least privilege:
 # a role with pg_read_all_stats only) ...
