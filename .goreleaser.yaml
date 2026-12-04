@@ -4,6 +4,12 @@ version: 2
 
 project_name: pgsm_exporter
 
+# The otelcol/ module has its own tags (otelcol/vX.Y.Z); versions come
+# from the exporter's vX.Y.Z tags only.
+git:
+  ignore_tags:
+    - "otelcol/*"
+
 builds:
   - main: ./cmd/pgsm_exporter
     binary: pgsm_exporter

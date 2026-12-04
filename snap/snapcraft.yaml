@@ -57,7 +57,7 @@ parts:
       # The project directory may belong to another user in the build
       # container, and git refuses to read such a repository by default.
       git config --global --add safe.directory "$CRAFT_PROJECT_DIR"
-      VERSION="$(git -C "$CRAFT_PROJECT_DIR" describe --tags --always --dirty | sed 's/^v//')"
+      VERSION="$(git -C "$CRAFT_PROJECT_DIR" describe --tags --match 'v*' --always --dirty | sed 's/^v//')"
       REVISION="$(git -C "$CRAFT_PROJECT_DIR" rev-parse HEAD)"
       craftctl set version="$VERSION"
       V=github.com/prometheus/common/version
