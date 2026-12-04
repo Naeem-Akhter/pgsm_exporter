@@ -52,6 +52,35 @@ jobs:
       - name: Build
         run: go build -o bin/pgsm_exporter ./cmd/pgsm_exporter
 
+  # The OpenTelemetry Collector receiver is a nested module (otelcol/),
+  # so the exporter's own go.mod stays free of Collector dependencies.
+  otelcol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: otelcol/go.mod
+      - name: go vet
+        working-directory: otelcol
+        run: go vet ./...
+      - name: Unit tests
+        working-directory: otelcol
+        run: go test -race ./...
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: otelcol
+          args: --config ../.golangci.yml
+      - name: govulncheck
+        working-directory: otelcol
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Build pgsm-otelcol with the Collector builder
+        run: |
+          go install go.opentelemetry.io/collector/cmd/builder@v0.166.0
+          builder --config otelcol/builder-config.yaml
+          otelcol/build/pgsm-otelcol components | grep -q pgstatmonitor
+
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -7,3 +7,4 @@ docker
 dist
 packaging
 snap
+otelcol/build

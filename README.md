@@ -131,6 +131,15 @@ kubectl create secret generic pgsm-dsn --from-literal=dsn='postgres://pgsm_expor
 helm install pgsm deploy/helm/pgsm-exporter --set database.existingSecret=pgsm-dsn --set serviceMonitor.enabled=true
 ```
 
+## OpenTelemetry
+
+The exporter can push its metrics over OTLP (`--otlp.endpoint`). If you
+run an OpenTelemetry Collector anyway, the `pgstatmonitor` receiver in
+[`otelcol/`](otelcol) reads pg_stat_monitor from inside the Collector
+with the same bucket logic, emitting `postgresql.query.*` metrics.
+`otelcol/builder-config.yaml` builds a Collector with it. See
+[OpenTelemetry](https://naeem-akhter.github.io/pgsm_exporter/opentelemetry/).
+
 ## Running the exporter
 
 ```bash
