@@ -12,7 +12,7 @@ DSN = "postgres://pgsm_exporter:s3cret@db:5432/postgres"
 
 def container(**kw) -> testing.Container:
     exec_ = testing.Exec(
-        ["/pgsm_exporter", "--version"], stdout="pgsm_exporter, version 0.5.0 (branch: HEAD)\n"
+        ["/pgsm_exporter", "--version"], stdout="pgsm_exporter, version 0.6.0 (branch: HEAD)\n"
     )
     return testing.Container("exporter", can_connect=True, execs={exec_}, **kw)
 
@@ -79,7 +79,7 @@ def test_dsn_secret_starts_the_exporter():
         == ops.pebble.ServiceStatus.ACTIVE
     )
     assert out.unit_status == ops.ActiveStatus()
-    assert out.workload_version == "0.5.0"
+    assert out.workload_version == "0.6.0"
     assert out.opened_ports == {testing.TCPPort(9188)}
 
 
