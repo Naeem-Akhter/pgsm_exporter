@@ -2,10 +2,12 @@ module github.com/Naeem-Akhter/pgsm_exporter/otelcol
 
 go 1.27.4
 
+// Local development builds against this checkout. A replace in a
+// dependency is ignored, so users get the version required below.
 replace github.com/Naeem-Akhter/pgsm_exporter => ../
 
 require (
-	github.com/Naeem-Akhter/pgsm_exporter v0.0.0
+	github.com/Naeem-Akhter/pgsm_exporter v0.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	go.opentelemetry.io/collector/component v1.72.0
 	go.opentelemetry.io/collector/component/componenttest v0.166.0
