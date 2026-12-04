@@ -51,21 +51,35 @@ shared memory, restart needed).
 
 ## PgStatMonitorQueryLatencyRegression
 
-**Meaning.** A frequently run query's p99 is more than 3× its own p99 a
-day earlier.
+**Meaning.** A query's p99 is more than 3× its own p99 a day earlier. It
+ran at least 0.1 times per second in both windows and takes at least 1%
+of the instance's execution time, so the slowdown costs real database
+time. The factor and floors are mixin settings
+(`latencyRegressionFactor`, `minCallsPerSecond`,
+`latencyRegressionMinShare`).
 
 **Diagnose.**
 
-1. Get the SQL: `GET /api/v1/queries/<queryid>` (or "Show SQL" in Grafana).
-2. Check `pg_stat_monitor_query_plan_changes_total` for the query: a new
-   plan is the most common cause.
-3. Check whether its calls or rows per call grew (data growth, a new
-   code path), and whether other queries slowed down at the same time
-   (resource contention, locks, I/O).
+1. Ask the exporter what changed: `GET /api/v1/compare?window=1h&offset=24h`
+   (or the `compare_windows` MCP tool). It lists the queries that got
+   slower, costliest first, with the likely cause:
+    - **plan changed**, with both plans and when it switched;
+    - **rows per call rose** with the same plan: more data, or other
+      parameters;
+    - **cache hit ratio fell**: more reads from disk per call;
+    - **calls rose**: contention under load;
+    - none of these: look at lock waits and wait events (the `activity`
+      and `wait_sampling` modules) and the server's CPU and I/O.
+2. Get the SQL and newest plan: `GET /api/v1/queries/<queryid>` (or "Show
+   SQL" in Grafana).
+3. If a deploy is suspected and the application tags its release
+   (`application_name` or an sqlcommenter key, with `--pgsm.compare-by`),
+   compare the two releases: `GET /api/v1/compare?before=<old>&after=<new>`.
 
-**Fix.** Depends on the cause: `ANALYZE` the tables in `relations`, add or
-restore an index, or fix the application change. If the regression is
-expected (more data per call), raise the threshold for that query.
+**Fix.** Depends on the cause: `ANALYZE` the tables in `relations` (stale
+statistics often flip a plan), add or restore an index, or fix the
+application change. If the regression is expected (more data per call),
+raise the threshold for that query.
 
 ## PgStatMonitorPlanChangeSlower
 

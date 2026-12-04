@@ -19,6 +19,7 @@
 
     // Thresholds.
     latencyRegressionFactor: 3,  // p99 vs one day earlier
+    latencyRegressionMinShare: 0.01,  // of the instance's execution time
     planChangeSlowerFactor: 2,  // p99 vs one hour earlier, after a plan change
     minCallsPerSecond: 0.1,  // ignore queries that rarely run
     errorRatePerSecond: 1,

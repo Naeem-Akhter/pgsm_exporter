@@ -28,6 +28,12 @@ config:
   queryAPI: true
   # Serve /mcp, a read-only MCP server for AI assistants (same data as the query API).
   mcp: false
+  # Query comparison (/api/v1/compare), exporter 0.7.0 or later. Empty
+  # keeps the exporter's defaults: 25h of history, no release comparison.
+  # compareRetention: "0" turns the comparison off.
+  compareRetention: ""
+  # Compare releases by "application_name" or "comment.<key>", e.g. "comment.release".
+  compareBy: ""
 
 # Optional modules (--collector.<name>).
 modules:

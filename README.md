@@ -171,11 +171,14 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
-| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` and the [snapshot report](#advisors-and-snapshot-report) on `/api/v1/report` |
+| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries`, the [snapshot report](#advisors-and-snapshot-report) on `/api/v1/report` and the [comparison](#what-got-slower-and-why) on `/api/v1/compare` |
 | `--web.mcp` | | `false` | Serve a read-only [MCP server](#mcp-server-for-ai-assistants) on `/mcp` |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
+| `--pgsm.compare-retention` | | `25h` | Keep per-query sums per 5-minute slot this long, for [comparing windows](https://naeem-akhter.github.io/pgsm_exporter/compare/); `0` disables |
+| `--pgsm.compare-by` | `PGSM_EXPORTER_COMPARE_BY` | (none) | Also [compare releases](https://naeem-akhter.github.io/pgsm_exporter/compare/#two-ways-to-compare): `application_name` or `comment.<key>` |
+| `--pgsm.compare-values` | | `5` | Releases (`--pgsm.compare-by` values) kept in memory |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--collector.health.tables-top-n` | | `10` | Tables the health module exports dead tuples for, most first |
@@ -452,6 +455,23 @@ Query text and plans can contain literal values from the application
 protected by the same TLS and basic auth as `/metrics`
 (`--web.config.file`). Turn it off with `--web.query-api=false`.
 
+### What got slower, and why
+
+`/api/v1/compare` compares every tracked query between the last hour and
+the same hour a day earlier (or any window and offset), ranks the ones
+that got slower by the extra database time it cost, and names the likely
+cause: a plan change (with both plans and when it switched), more rows
+per call, more reads from disk, or more calls. With
+`--pgsm.compare-by=application_name` or `comment.release` it compares two
+releases instead.
+
+```bash
+curl -s localhost:9188/api/v1/compare
+curl -s 'localhost:9188/api/v1/compare?before=v41&after=v42'
+```
+
+Details, thresholds and memory use: [What got slower, and why](https://naeem-akhter.github.io/pgsm_exporter/compare/).
+
 ### Advisors and snapshot report
 
 `/api/v1/report` sums up the workload and runs rule-based advisors over
@@ -471,7 +491,7 @@ Thresholds and details: [Advisors and snapshot report](https://naeem-akhter.gith
 With `--web.mcp`, the exporter also serves the same data over the
 [Model Context Protocol](https://modelcontextprotocol.io) on `/mcp`, so
 an assistant such as Claude, Copilot or Cursor can answer "what got slow
-in the last hour, and why?" from your database's own statistics. Four
+in the last hour, and why?" from your database's own statistics. Five
 read-only tools:
 
 | Tool | Answers |
@@ -480,6 +500,7 @@ read-only tools:
 | `plan_changes` | Which queries changed execution plan, most changes first |
 | `get_query` | SQL text, plan, relations, users and applications behind a `queryid` |
 | `snapshot_report` | The [snapshot report](#advisors-and-snapshot-report) with advisor findings |
+| `compare_windows` | [What got slower](#what-got-slower-and-why) than a day ago or than the previous release, and the likely cause |
 
 ```bash
 claude mcp add --transport http pgsm http://localhost:9188/mcp
