@@ -39,6 +39,7 @@ nav:
   - Getting started: getting-started.md
   - Configuration: configuration.md
   - Metrics: metrics.md
+  - Stability policy: stability.md
   - How it works: how-it-works.md
   - Query API: query-api.md
   - MCP server: mcp.md

@@ -7,6 +7,14 @@ of the public interface.
 
 ## Unreleased
 
+### Added
+- Metric stability policy (`docs/stability.md`): every metric is stable,
+  beta, alpha or deprecated, listed with its labels in `metrics.lock`.
+  A unit test fails when the metrics and `metrics.lock` differ, and a
+  pull request check fails when a stable or beta metric is removed,
+  relabelled or demoted without being deprecated first. The metrics
+  tables show each metric's level.
+
 ### Fixed
 - `otelcol/` module: require `github.com/Naeem-Akhter/pgsm_exporter`
   v0.6.0 instead of the placeholder v0.0.0, so the receiver builds

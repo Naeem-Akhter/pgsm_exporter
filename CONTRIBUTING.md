@@ -45,6 +45,8 @@ mkdocs build --strict                    # docs site (pip install mkdocs-materia
 - Labels stay bounded: never SQL text, client IPs or other unbounded values.
 - Metric names: `pg_stat_monitor_*` for database data, `pgsm_exporter_*`
   for the exporter, counters end in `_total`, times in seconds.
+- New metrics start at alpha in `metrics.lock` (`go test ./internal/stability -update`);
+  stable and beta metrics change only through the [deprecation process](docs/stability.md).
 - Tests are table-driven and compare exact exposition text with
   `testutil.CollectAndCompare`.
 
