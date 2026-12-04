@@ -5,7 +5,9 @@
 #   builder --config otelcol/builder-config.yaml     # from the repository root
 #
 # To add the receiver to your own distribution, copy the receiver entry
-# (and, until it is published, the replaces) into your manifest.
+# with a released version, without the replaces:
+#   - gomod: github.com/Naeem-Akhter/pgsm_exporter/otelcol v0.6.1
+#     import: github.com/Naeem-Akhter/pgsm_exporter/otelcol/pgstatmonitorreceiver
 dist:
   name: pgsm-otelcol
   description: OpenTelemetry Collector with the pg_stat_monitor receiver

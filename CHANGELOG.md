@@ -5,6 +5,13 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Fixed
+- `otelcol/` module: require `github.com/Naeem-Akhter/pgsm_exporter`
+  v0.6.0 instead of the placeholder v0.0.0, so the receiver builds
+  outside this repository. Use `otelcol/v0.6.1` or later.
+
 ## v0.6.0 (2026-12-04)
 
 ### Added
