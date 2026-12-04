@@ -13,10 +13,11 @@ type Source interface {
 	// PGSMVersion returns the pg_stat_monitor version, or "" if the
 	// extension is not installed in the connected database.
 	PGSMVersion(ctx context.Context) (string, error)
-	// CompletedBuckets returns per-query stats summed over every completed
-	// bucket that started after the given time. Each bucket is final once
-	// completed, so the caller can add the result to running totals and
-	// pass the newest LastBucket back in next time.
+	// CompletedBuckets returns per-query stats for every completed bucket
+	// that started after the given time, one QueryStat per query and
+	// bucket, with LastBucket set to that bucket's start. Each bucket is
+	// final once completed, so the caller can add the result to running
+	// totals and pass the newest LastBucket back in next time.
 	CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error)
 	// CompletedErrors returns failed executions per query and SQLSTATE,
 	// summed over the completed buckets that started after "after" and no

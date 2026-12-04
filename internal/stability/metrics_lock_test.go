@@ -101,7 +101,7 @@ func readLock(t *testing.T) map[string]entry {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	out := map[string]entry{}
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {

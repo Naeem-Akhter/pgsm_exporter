@@ -10,6 +10,8 @@ package collector
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -310,6 +312,77 @@ func TestIntegration(t *testing.T) {
 			}
 			return false
 		})
+	})
+
+	// Release comparison reads per-query totals by application name, or
+	// by an sqlcommenter value pulled out of the comments column in SQL.
+	t.Run("query groups", func(t *testing.T) {
+		conn, err := super.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _, _ = conn.Exec(ctx, "RESET ALL"); conn.Release() }()
+		if _, err := conn.Exec(ctx, `SET pg_stat_monitor.pgsm_extract_comments = on`); err != nil {
+			t.Fatal(err)
+		}
+		const stmt = `SELECT $1::int AS pgsm_release_it /*release='v%d',app_release='other'*/`
+		calls := map[int]int{1: 3, 2: 5}
+		for v, n := range calls {
+			if _, err := conn.Exec(ctx, fmt.Sprintf(`SET application_name = 'pgsm-it@v%d'`, v)); err != nil {
+				t.Fatal(err)
+			}
+			for i := range n {
+				if _, err := conn.Exec(ctx, fmt.Sprintf(stmt, v), i); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		var id int64
+		if err := super.QueryRow(ctx, `SELECT queryid FROM pg_stat_monitor WHERE query LIKE '%pgsm_release_it%' LIMIT 1`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		for _, tt := range []struct {
+			by   GroupField
+			want map[string]int64
+		}{
+			{GroupField{Label: "application_name"}, map[string]int64{"pgsm-it@v1": 3, "pgsm-it@v2": 5}},
+			{GroupField{Label: "release", CommentKey: "release"}, map[string]int64{"v1": 3, "v2": 5}},
+		} {
+			eventually(t, func() bool {
+				stats, err := src.CompletedQueryGroups(ctx, time.Time{}, time.Now().Add(time.Hour), tt.by)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := map[string]int64{}
+				for _, g := range stats {
+					if g.QueryID == id {
+						got[g.Value] += g.Calls
+						if len(g.Resp) == 0 {
+							t.Fatalf("%s=%s has no histogram", tt.by.Label, g.Value)
+						}
+					}
+				}
+				return maps.Equal(got, tt.want)
+			})
+		}
+
+		// CompletedBuckets returns one row per query and bucket.
+		stats, err := src.CompletedBuckets(ctx, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		type qb struct {
+			k queryKey
+			b time.Time
+		}
+		seen := map[qb]bool{}
+		for _, s := range stats {
+			k := qb{queryKey{s.Datname, s.Username, s.QueryID}, s.LastBucket}
+			if seen[k] {
+				t.Fatalf("two rows for query %d in bucket %v", s.QueryID, s.LastBucket)
+			}
+			seen[k] = true
+		}
 	})
 
 	t.Run("query info", func(t *testing.T) {

@@ -7,15 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/advisor"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/compare"
 )
 
 // Lookup finds one query in pg_stat_monitor; collector.PGSource
@@ -30,6 +34,78 @@ type Tracker interface {
 	TopQueries(n int) []collector.TrackedQuery
 	Snapshot(n int) collector.Snapshot
 }
+
+// Comparer compares queries between two windows or two releases;
+// *collector.Collector implements it. A Tracker without it cannot
+// compare.
+type Comparer interface {
+	CompareWindows(window, offset time.Duration) (collector.Comparison, error)
+	CompareValues(before, after string) (collector.Comparison, error)
+	CompareValuesHeld() ([]collector.ComparedValue, error)
+}
+
+// CompareParams selects a comparison. With Before and After set, it
+// compares those two values of --pgsm.compare-by; otherwise the last
+// Window against the same window Offset earlier.
+type CompareParams struct {
+	Window, Offset time.Duration
+	Before, After  string
+	compare.Options
+}
+
+// Default comparison windows.
+const (
+	DefaultCompareWindow = time.Hour
+	DefaultCompareOffset = 24 * time.Hour
+)
+
+// Compare runs a comparison. Errors wrap collector.ErrCompareDisabled,
+// collector.ErrCompareByUnset, collector.ErrNoData or a
+// collector.NotCoveredError, or say what is wrong with p.
+func (q *Queries) Compare(p CompareParams) (compare.Result, error) {
+	c, ok := q.tracker.(Comparer)
+	if !ok {
+		return compare.Result{}, collector.ErrCompareDisabled
+	}
+	if (p.Before == "") != (p.After == "") {
+		return compare.Result{}, errBadRequest("give both before and after, or neither")
+	}
+	var cmpn collector.Comparison
+	var err error
+	if p.Before != "" {
+		cmpn, err = c.CompareValues(p.Before, p.After)
+	} else {
+		if p.Window == 0 {
+			p.Window = DefaultCompareWindow
+		}
+		if p.Offset == 0 {
+			p.Offset = DefaultCompareOffset
+		}
+		cmpn, err = c.CompareWindows(p.Window, p.Offset)
+	}
+	if err != nil {
+		return compare.Result{}, err
+	}
+	return compare.Analyze(cmpn, p.Options), nil
+}
+
+// CompareValuesHeld lists the values of --pgsm.compare-by the exporter
+// holds, newest first.
+func (q *Queries) CompareValuesHeld() ([]collector.ComparedValue, error) {
+	c, ok := q.tracker.(Comparer)
+	if !ok {
+		return nil, collector.ErrCompareDisabled
+	}
+	return c.CompareValuesHeld()
+}
+
+// BadRequestError is a comparison request that cannot be answered as
+// asked; the message says why.
+type BadRequestError struct{ msg string }
+
+func (e BadRequestError) Error() string { return e.msg }
+
+func errBadRequest(msg string) error { return BadRequestError{msg} }
 
 // Errors from Queries.Get.
 var (
@@ -64,8 +140,21 @@ func (q *Queries) Top(n int) []collector.TrackedQuery { return q.tracker.TopQuer
 // Report returns the snapshot report: the top queries and the advisors'
 // findings. The sequential-scan advisor looks up a few plans, each within
 // the lookup timeout.
+//
+// It also compares the last hour with the same hour a day earlier, or an
+// hour earlier while the exporter holds less than a day, and reports the
+// queries that got slower.
 func (q *Queries) Report(ctx context.Context) advisor.Report {
-	return advisor.Build(ctx, q.tracker.Snapshot(advisor.Scope), q, time.Now())
+	rep := advisor.Build(ctx, q.tracker.Snapshot(advisor.Scope), q, time.Now())
+	res, err := q.Compare(CompareParams{})
+	var notCovered collector.NotCoveredError
+	if errors.As(err, &notCovered) {
+		res, err = q.Compare(CompareParams{Offset: time.Hour})
+	}
+	if err == nil {
+		rep.AddFindings(advisor.RegressionFindings(res))
+	}
+	return rep
 }
 
 // Get looks one queryid up in pg_stat_monitor. When pg_stat_monitor no
@@ -101,6 +190,9 @@ func (q *Queries) Get(ctx context.Context, id int64) (info collector.QueryInfo, 
 //	GET /api/v1/queries/{queryid}  text, plan and users of one query
 //	GET /api/v1/report             snapshot report with advisor findings;
 //	                               ?format=markdown for Markdown
+//	GET /api/v1/compare            queries that got slower: the last hour
+//	                               against a day earlier, or two releases
+//	GET /api/v1/compare/values     the releases (--pgsm.compare-by values) held
 type Handler struct {
 	queries *Queries
 	mux     *http.ServeMux
@@ -112,6 +204,8 @@ func New(queries *Queries) *Handler {
 	h.mux.HandleFunc("GET /api/v1/queries", h.list)
 	h.mux.HandleFunc("GET /api/v1/queries/{queryid}", h.query)
 	h.mux.HandleFunc("GET /api/v1/report", h.report)
+	h.mux.HandleFunc("GET /api/v1/compare", h.compare)
+	h.mux.HandleFunc("GET /api/v1/compare/values", h.compareValues)
 	return h
 }
 
@@ -173,6 +267,93 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusBadRequest, "format must be json or markdown")
 	}
+}
+
+func (h *Handler) compare(w http.ResponseWriter, r *http.Request) {
+	p, err := ParseCompareParams(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := h.queries.Compare(p)
+	if err != nil {
+		writeError(w, CompareStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) compareValues(w http.ResponseWriter, _ *http.Request) {
+	vals, err := h.queries.CompareValuesHeld()
+	if err != nil {
+		writeError(w, CompareStatus(err), err.Error())
+		return
+	}
+	out := []compare.Value{}
+	for _, v := range vals {
+		out = append(out, compare.Value(v))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// CompareStatus maps a Compare error to an HTTP status.
+func CompareStatus(err error) int {
+	var notCovered collector.NotCoveredError
+	var bad BadRequestError
+	switch {
+	case errors.Is(err, collector.ErrCompareDisabled), errors.Is(err, collector.ErrCompareByUnset):
+		return http.StatusNotFound
+	case errors.Is(err, collector.ErrNoData):
+		return http.StatusServiceUnavailable
+	case errors.As(err, &notCovered), errors.As(err, &bad):
+		return http.StatusUnprocessableEntity
+	}
+	// An unknown release, from CompareValues.
+	return http.StatusUnprocessableEntity
+}
+
+// ParseCompareParams reads window, offset, before, after, min_calls,
+// factor, limit and all from a query string.
+func ParseCompareParams(v url.Values) (CompareParams, error) {
+	var p CompareParams
+	var err error
+	dur := func(name string) time.Duration {
+		s := v.Get(name)
+		if s == "" || err != nil {
+			return 0
+		}
+		d, e := time.ParseDuration(s)
+		if e != nil || d <= 0 || d%collector.SlotLength != 0 {
+			err = fmt.Errorf("%s must be a positive multiple of %s, such as 1h or 24h", name, collector.SlotLength)
+		}
+		return d
+	}
+	p.Window, p.Offset = dur("window"), dur("offset")
+	p.Before, p.After = v.Get("before"), v.Get("after")
+	if (p.Before == "") != (p.After == "") && err == nil {
+		err = errors.New("give both before and after, or neither")
+	}
+	if s := v.Get("min_calls"); s != "" && err == nil {
+		if p.MinCalls, err = strconv.ParseInt(s, 10, 64); err != nil || p.MinCalls < 1 {
+			err = errors.New("min_calls must be a positive integer")
+		}
+	}
+	if s := v.Get("factor"); s != "" && err == nil {
+		if p.Factor, err = strconv.ParseFloat(s, 64); err != nil || p.Factor <= 1 || math.IsInf(p.Factor, 0) {
+			err = errors.New("factor must be a number above 1")
+		}
+	}
+	if s := v.Get("limit"); s != "" && err == nil {
+		if p.Limit, err = strconv.Atoi(s); err != nil || p.Limit < 1 || p.Limit > 1000 {
+			err = errors.New("limit must be between 1 and 1000")
+		}
+	}
+	if s := v.Get("all"); s != "" && err == nil {
+		if p.All, err = strconv.ParseBool(s); err != nil {
+			err = errors.New("all must be true or false")
+		}
+	}
+	return p, err
 }
 
 // trackedJSON is one entry of the list.

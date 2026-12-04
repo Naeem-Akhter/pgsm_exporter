@@ -30,6 +30,16 @@ type Config struct {
 	// GroupLimit caps the workload series per scrape; load from groups
 	// beyond it is exported under the "__other__" label value.
 	GroupLimit int
+	// CompareRetention is how long per-query sums are kept per
+	// SlotLength slot for CompareWindows; 0 disables the comparison.
+	CompareRetention time.Duration
+	// CompareBy is the key CompareValues splits queries by, such as an
+	// sqlcommenter release key; nil disables it. It needs a Source that
+	// implements GroupSource.
+	CompareBy *GroupField
+	// CompareValues is how many of the most recent values of CompareBy
+	// are kept.
+	CompareValues int
 }
 
 // Collector reads pg_stat_monitor on every scrape. Unlike a stateless
@@ -52,6 +62,12 @@ type Collector struct {
 	workload *workloadTotals
 	// bounds are the histogram's upper bounds in seconds, read each scrape.
 	bounds []float64
+	// history keeps per-query sums per slot for CompareWindows; nil when
+	// Config.CompareRetention is 0.
+	history *history
+	// groups keeps per-query totals per value of Config.CompareBy; nil
+	// when it is unset or the Source cannot split by it.
+	groups *groupHistory
 
 	// missed must survive between scrapes, like scrapeErrors.
 	missed prometheus.Counter
@@ -134,8 +150,18 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 	}
 	wlNote := " by database and --pgsm.group-by fields, since the exporter started."
 
+	// Keep the busiest queries of each closed slot: at least twice the
+	// exported top N, so a query near the cut is still compared.
+	history := newHistory(cfg.CompareRetention, max(2*cfg.TopN, 100))
+	var groups *groupHistory
+	if _, ok := src.(GroupSource); ok && cfg.CompareBy != nil {
+		groups = &groupHistory{by: *cfg.CompareBy, keep: max(cfg.CompareValues, 2), values: map[string]*valueState{}}
+	}
+
 	return &Collector{
 		src:      src,
+		history:  history,
+		groups:   groups,
 		workload: workload,
 		cfg:      cfg,
 		logger:   logger,
@@ -331,6 +357,7 @@ func (c *Collector) ingest(ctx context.Context) error {
 	var errs []ErrorStat
 	var plans []PlanStat
 	var workload []WorkloadStat
+	var grouped []GroupedQueryStat
 	if upTo.After(after) {
 		if errs, err = c.src.CompletedErrors(ctx, after, upTo); err != nil {
 			return err
@@ -343,11 +370,22 @@ func (c *Collector) ingest(ctx context.Context) error {
 				return err
 			}
 		}
+		if c.groups != nil {
+			if grouped, err = c.src.(GroupSource).CompletedQueryGroups(ctx, after, upTo, c.groups.by); err != nil {
+				return err
+			}
+		}
 	}
 	c.totals.add(stats)
 	c.totals.addErrors(errs)
 	c.totals.addPlans(plans)
 	c.totals.evictIdle(c.cfg.IdleTimeout)
+	if c.history != nil {
+		c.history.add(stats)
+	}
+	if c.groups != nil {
+		c.groups.add(grouped)
+	}
 	if c.workload != nil {
 		c.workload.add(workload)
 		c.workload.evictIdle(c.totals.lastBucket.Add(-c.cfg.IdleTimeout))

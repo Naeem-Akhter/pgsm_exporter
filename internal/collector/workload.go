@@ -78,13 +78,19 @@ var commentPair = regexp.MustCompile(`([A-Za-z0-9_.\-]+)\s*=\s*'((?:[^'\\]|\\.)*
 func parseComments(s string) map[string]string {
 	pairs := map[string]string{}
 	for _, m := range commentPair.FindAllStringSubmatch(s, -1) {
-		v := strings.ReplaceAll(m[2], `\'`, `'`)
-		if dec, err := url.QueryUnescape(v); err == nil {
-			v = dec
-		}
-		pairs[m[1]] = v
+		pairs[m[1]] = decodeCommentValue(m[2])
 	}
 	return pairs
+}
+
+// decodeCommentValue undoes sqlcommenter's escaping of a value: \' for a
+// quote, then URL encoding.
+func decodeCommentValue(v string) string {
+	v = strings.ReplaceAll(v, `\'`, `'`)
+	if dec, err := url.QueryUnescape(v); err == nil {
+		v = dec
+	}
+	return v
 }
 
 // workloadKey identifies one workload series: the database plus the
