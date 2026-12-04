@@ -316,6 +316,7 @@ resp AS (
     GROUP BY datname, username, queryid, value
 )
 SELECT v.datname, v.username, v.queryid, v.value,
+       min(v.bucket_start_time),
        max(v.bucket_start_time),
        sum(v.calls)::bigint,
        sum(v.total_exec_time)::float8,
@@ -350,7 +351,7 @@ func (s PGSource) CompletedQueryGroups(ctx context.Context, after, upTo time.Tim
 	var stats []GroupedQueryStat
 	for rows.Next() {
 		var g GroupedQueryStat
-		if err := rows.Scan(&g.Datname, &g.Username, &g.QueryID, &g.Value, &g.LastBucket,
+		if err := rows.Scan(&g.Datname, &g.Username, &g.QueryID, &g.Value, &g.FirstBucket, &g.LastBucket,
 			&g.Calls, &g.ExecTimeMillis, &g.Rows, &g.SharedBlksHit, &g.SharedBlksRead, &g.Resp); err != nil {
 			return nil, err
 		}

@@ -174,6 +174,11 @@ func TestWindowStatHistogram(t *testing.T) {
 	}
 }
 
+func withFirst(s GroupedQueryStat, first time.Time) GroupedQueryStat {
+	s.FirstBucket = first
+	return s
+}
+
 func TestCompareValues(t *testing.T) {
 	by := GroupField{Label: "release", CommentKey: "release"}
 	g := func(v string, minute int, calls int64, ms float64) GroupedQueryStat {
@@ -184,7 +189,7 @@ func TestCompareValues(t *testing.T) {
 			{{QueryID: 1, LastBucket: at(1)}}, {{QueryID: 1, LastBucket: at(2)}}, {{QueryID: 1, LastBucket: at(3)}},
 		}},
 		groups: [][]GroupedQueryStat{
-			{g("v1", 1, 10, 10), g("", 1, 5, 5)}, // rows without the key are ignored
+			{withFirst(g("v1", 1, 10, 10), at(0)), g("", 1, 5, 5)}, // rows without the key are ignored
 			{g("v2", 2, 10, 50), g("v1", 2, 10, 10)},
 			{g("v3", 3, 1, 1)},
 		},
@@ -207,7 +212,7 @@ func TestCompareValues(t *testing.T) {
 		t.Errorf("comparison = %+v", got)
 	}
 	// Both last seen in minute 2: ties go by name.
-	if len(got.Values) != 2 || got.Values[0].Value != "v1" || !got.Values[0].FirstSeen.Equal(at(1)) || !got.Values[1].FirstSeen.Equal(at(2)) {
+	if len(got.Values) != 2 || got.Values[0].Value != "v1" || !got.Values[0].FirstSeen.Equal(at(0)) || !got.Values[1].FirstSeen.Equal(at(2)) {
 		t.Errorf("values = %+v", got.Values)
 	}
 

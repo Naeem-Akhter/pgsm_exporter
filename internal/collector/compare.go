@@ -175,15 +175,18 @@ func (h *history) sum(from, to time.Time) map[queryKey]*WindowStat {
 type GroupedQueryStat struct {
 	QueryStat
 	Value string
+	// FirstBucket is the oldest bucket in which the value was seen; zero
+	// means LastBucket.
+	FirstBucket time.Time
 }
 
 // GroupSource reads per-query statistics split by the comparison key.
 // PGSource implements it; a Source without it cannot compare releases.
 type GroupSource interface {
 	// CompletedQueryGroups returns per-query stats for each value of by,
-	// summed over the completed buckets in (after, upTo], with LastBucket
-	// the newest bucket in which the value was seen. Rows with no value
-	// are left out.
+	// summed over the completed buckets in (after, upTo], with
+	// FirstBucket and LastBucket the oldest and newest buckets in which
+	// the value was seen. Rows with no value are left out.
 	CompletedQueryGroups(ctx context.Context, after, upTo time.Time, by GroupField) ([]GroupedQueryStat, error)
 }
 
@@ -207,16 +210,20 @@ func (g *groupHistory) add(stats []GroupedQueryStat) {
 		if s.Value == "" {
 			continue
 		}
+		first := s.FirstBucket
+		if first.IsZero() {
+			first = s.LastBucket
+		}
 		v := g.values[s.Value]
 		if v == nil {
-			v = &valueState{first: s.LastBucket, queries: map[queryKey]*WindowStat{}}
+			v = &valueState{first: first, queries: map[queryKey]*WindowStat{}}
 			g.values[s.Value] = v
 		}
 		if s.LastBucket.After(v.last) {
 			v.last = s.LastBucket
 		}
-		if s.LastBucket.Before(v.first) {
-			v.first = s.LastBucket
+		if first.Before(v.first) {
+			v.first = first
 		}
 		k := queryKey{s.Datname, s.Username, s.QueryID}
 		w := v.queries[k]

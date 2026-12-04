@@ -291,7 +291,7 @@ func (h *Handler) compareValues(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := []compare.Value{}
 	for _, v := range vals {
-		out = append(out, compare.Value(v))
+		out = append(out, compare.Value{Value: v.Value, FirstSeen: v.FirstSeen.UTC(), LastSeen: v.LastSeen.UTC()})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

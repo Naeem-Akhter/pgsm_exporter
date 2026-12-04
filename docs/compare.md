@@ -26,6 +26,13 @@ same hour a day earlier. The exporter keeps per-query sums for every
 works without Prometheus and survives pg_stat_monitor's short retention.
 Windows end at the last complete 5-minute slot.
 
+The exporter reads pg_stat_monitor when Prometheus scrapes `/metrics`
+(or the OpenTelemetry push runs), and the comparison shows the data as of
+that read. Scrapes must come at least every `pgsm_max_buckets` ×
+`pgsm_bucket_time` (10 minutes by default), as for the counters;
+otherwise buckets are lost and `pgsm_exporter_missed_buckets_total`
+says so.
+
 **Between two releases.** With `--pgsm.compare-by`, the exporter also
 keeps per-query totals for the most recent values of a key, such as a
 release, and compares two of them:

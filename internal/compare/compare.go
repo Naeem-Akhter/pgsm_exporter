@@ -146,13 +146,13 @@ func Analyze(c collector.Comparison, o Options) Result {
 	r := Result{Thresholds: o, Queries: []Query{}}
 	if windows {
 		r.Mode = "windows"
-		r.Before = Window{From: ptr(c.BeforeFrom), To: ptr(c.BeforeTo)}
-		r.After = Window{From: ptr(c.AfterFrom), To: ptr(c.AfterTo)}
+		r.Before = Window{From: ptr(c.BeforeFrom.UTC()), To: ptr(c.BeforeTo.UTC())}
+		r.After = Window{From: ptr(c.AfterFrom.UTC()), To: ptr(c.AfterTo.UTC())}
 	} else {
 		r.Mode, r.By = "values", c.By
 		r.Before, r.After = Window{Value: c.BeforeValue}, Window{Value: c.AfterValue}
 		for _, v := range c.Values {
-			r.Values = append(r.Values, Value(v))
+			r.Values = append(r.Values, Value{Value: v.Value, FirstSeen: v.FirstSeen.UTC(), LastSeen: v.LastSeen.UTC()})
 		}
 		r.Notes = append(r.Notes, "Release windows differ in length, so calls are not compared, only latency, rows and cache use per call.")
 	}
@@ -223,7 +223,7 @@ func analyze(row collector.ComparisonRow, bounds []float64, o Options, windows b
 	}
 	if !row.PlanChangedAt.IsZero() {
 		q.PlanChanged = true
-		q.PlanChangedAt = ptr(row.PlanChangedAt)
+		q.PlanChangedAt = ptr(row.PlanChangedAt.UTC())
 	}
 	enoughBefore, enoughAfter := row.Before.Calls >= o.MinCalls, row.After.Calls >= o.MinCalls
 	switch {
