@@ -18,7 +18,7 @@ import pytest
 import requests
 
 APP = "pgsm-exporter-k8s"
-IMAGE = "ghcr.io/naeem-akhter/pgsm_exporter:0.5.0"
+IMAGE = "ghcr.io/naeem-akhter/pgsm_exporter:0.6.0"
 # Juju schedules on amd64 unless told otherwise; match the host, so the
 # test also runs on arm64 machines.
 ARCH = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine()]
