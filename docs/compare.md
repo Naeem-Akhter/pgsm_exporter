@@ -11,7 +11,7 @@ pg_stat_monitor records:
 | **More rows per call** | Same plan, more rows: the query matches more data, or runs with different parameters. |
 | **Cache misses** | The cache hit ratio fell and blocks read from disk per call rose. |
 | **More calls** | The query runs much more often: contention under load is likely. |
-| None of these | Look at lock waits and wait events (the `activity` and `wait_sampling` modules) and the server's CPU and I/O. |
+| None of these | Look at lock waits and wait events (the `activity` and `wait_sampling` modules) and the server's CPU and I/O. When pg_stat_monitor captured no plan for the query (it does not for every statement), the cause says so: run `EXPLAIN` before ruling out a plan change. |
 
 Dashboards and `postgres_exporter` can show that latency rose. The plan
 text and the latency histogram are what pg_stat_monitor adds, and they
@@ -79,23 +79,29 @@ both windows fall in the same range the mean decides instead. Queries are
 **new** or **gone** when they have no calls in one window and at least
 `min_calls` in the other.
 
+This is the demo's pgbench lookup after its primary key was dropped at
+20:51, comparing 20:55 to 21:00 with 20:45 to 20:50
+(`?window=5m&offset=10m`), trimmed:
+
 ```json
 {
   "mode": "windows",
-  "before": {"from": "2026-12-04T13:00:00Z", "to": "2026-12-04T14:00:00Z"},
-  "after": {"from": "2026-12-05T13:00:00Z", "to": "2026-12-05T14:00:00Z"},
+  "before": {"from": "2026-12-04T20:45:00Z", "to": "2026-12-04T20:50:00Z"},
+  "after": {"from": "2026-12-04T20:55:00Z", "to": "2026-12-04T21:00:00Z"},
   "thresholds": {"min_calls": 100, "factor": 2, "limit": 20, "all": false},
-  "counts": {"regressed": 1, "new": 0, "improved": 0, "gone": 0, "unchanged": 37},
+  "counts": {"regressed": 2, "new": 0, "improved": 0, "gone": 0, "unchanged": 37},
   "queries": [{
-    "queryid": "-3187364214547395213", "datname": "postgres", "username": "postgres",
+    "queryid": "5409612748292285639", "datname": "postgres", "username": "postgres",
     "status": "regressed",
-    "before": {"calls": 2400, "mean_ms": 1.2, "p95_ms": 2.78, "rows_per_call": 1,
-               "plan": "Aggregate > Bitmap Heap Scan on pgbench_accounts > Bitmap Index Scan on pgbench_accounts_bid_idx"},
-    "after":  {"calls": 2400, "mean_ms": 31.4, "p95_ms": 59.9, "rows_per_call": 1,
-               "plan": "Aggregate > Seq Scan on pgbench_accounts"},
-    "ratio": 21.5, "ratio_of": "p95", "extra_time_seconds": 72.5,
-    "plan_changed": true, "plan_changed_at": "2026-12-05T13:07:00Z",
-    "cause": "The plan changed at 2026-12-05 13:07 UTC, from \"Aggregate > Bitmap Heap Scan on pgbench_accounts > Bitmap Index Scan on pgbench_accounts_bid_idx\" to \"Aggregate > Seq Scan on pgbench_accounts\"."
+    "before": {"calls": 4979, "exec_time_seconds": 0.10, "mean_ms": 0.02, "p95_ms": 1,
+               "rows_per_call": 1, "cache_hit_ratio": 1,
+               "plan": "Index Scan using pgbench_accounts_pkey on pgbench_accounts"},
+    "after":  {"calls": 4773, "exec_time_seconds": 21.08, "mean_ms": 4.42, "p95_ms": 10.12,
+               "rows_per_call": 1, "cache_hit_ratio": 1,
+               "plan": "Seq Scan on pgbench_accounts"},
+    "ratio": 10.12, "ratio_of": "p95", "extra_time_seconds": 20.98,
+    "plan_changed": true, "plan_changed_at": "2026-12-04T20:51:00Z",
+    "cause": "The plan changed at 2026-12-04 20:51 UTC, from \"Index Scan using pgbench_accounts_pkey on pgbench_accounts\" to \"Seq Scan on pgbench_accounts\"."
   }]
 }
 ```

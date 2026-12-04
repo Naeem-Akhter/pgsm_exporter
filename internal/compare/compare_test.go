@@ -55,9 +55,15 @@ func TestAnalyze(t *testing.T) {
 		},
 		{
 			name:   "unexplained, same histogram range so the mean decides",
+			row:    collector.ComparisonRow{Before: w(200, 2, 1, 1, 0, 0), After: w(200, 9, 1, 1, 0, 0), PlanBefore: "Seq Scan on t", PlanAfter: "Seq Scan on t"},
+			status: Regressed, ratioOf: "mean",
+			cause: "Same plan, rows and cache use",
+		},
+		{
+			name:   "unexplained, plan not captured",
 			row:    collector.ComparisonRow{Before: w(200, 2, 1, 1, 0, 0), After: w(200, 9, 1, 1, 0, 0)},
 			status: Regressed, ratioOf: "mean",
-			cause: "No plan, row or cache change seen",
+			cause: "No row or cache change seen, and no captured plan to compare",
 		},
 		{
 			name:   "small change",

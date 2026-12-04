@@ -305,7 +305,14 @@ func cause(q Query, row collector.ComparisonRow, o Options, windows bool) string
 		return fmt.Sprintf("Calls rose %s with the same plan and rows: contention under load is likely; check lock waits and wait events (activity and wait_sampling modules).",
 			times(float64(row.After.Calls)/float64(row.Before.Calls)))
 	}
-	return "No plan, row or cache change seen: check lock waits and wait events (activity and wait_sampling modules), and the server's CPU and I/O."
+	if q.Before.Plan == "" || q.After.Plan == "" {
+		// pg_stat_monitor did not capture this query's plan (plan capture
+		// off, or a statement it records no plan for), so a plan change
+		// cannot be ruled out.
+		return "No row or cache change seen, and no captured plan to compare: run EXPLAIN on the query, " +
+			"then check lock waits and wait events (activity and wait_sampling modules)."
+	}
+	return "Same plan, rows and cache use: check lock waits and wait events (activity and wait_sampling modules), and the server's CPU and I/O."
 }
 
 func planCause(q Query) string {
