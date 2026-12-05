@@ -18,6 +18,11 @@ and in the [metrics table](metrics.md), and CI enforces them.
 A beta metric may be promoted to stable. Any other change of level is a
 deprecation.
 
+With `--config.targets`, every metric of a target also carries a
+`target` label. It is not in `metrics.lock`: it is added only in that
+mode, which did not exist before, so it splits no existing series. Its
+name is stable.
+
 ### What is at which level
 
 - **Stable:** the per-query counters (`pg_stat_monitor_query_{calls,exec_time_seconds,rows,shared_blks_hit,shared_blks_read}_total`),

@@ -28,6 +28,7 @@ import (
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/mcpserver"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/otlp"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/targets"
 )
 
 // program is the name used in --version output and the build_info metric.
@@ -46,6 +47,10 @@ func main() {
 	// from a shell, systemd, or a container.
 	dsn := flag.String("pg.dsn", os.Getenv("PGSM_EXPORTER_DSN"),
 		"PostgreSQL connection string (env PGSM_EXPORTER_DSN)")
+	targetsFile := flag.String("config.targets", os.Getenv("PGSM_EXPORTER_TARGETS"),
+		"Watch several servers listed in this YAML file instead of --pg.dsn; each one's series get a target label (env PGSM_EXPORTER_TARGETS)")
+	refreshInterval := flag.Duration("pgsm.refresh-interval", time.Minute,
+		"Also read completed pg_stat_monitor buckets this often between scrapes, so none is lost when scrapes stop for longer than pgsm_max_buckets × pgsm_bucket_time (0 reads only on scrape)")
 	listen := flag.String("web.listen-address", envOr("PGSM_EXPORTER_LISTEN", ":9188"),
 		"Address to serve /metrics on (env PGSM_EXPORTER_LISTEN)")
 	webConfig := flag.String("web.config.file", os.Getenv("PGSM_EXPORTER_WEB_CONFIG"),
@@ -97,8 +102,31 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	logger.Info("starting "+program, "version", version.Version, "revision", version.GetRevision())
 
-	if *dsn == "" {
-		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN")
+	// The servers to watch: one unnamed target from --pg.dsn, or the
+	// named targets of --config.targets.
+	var specs []targets.Target
+	switch {
+	case *dsn != "" && *targetsFile != "":
+		logger.Error("give --pg.dsn or --config.targets, not both")
+		os.Exit(1)
+	case *targetsFile != "":
+		var err error
+		if specs, err = targets.Load(*targetsFile); err != nil {
+			logger.Error("cannot read targets", "file", *targetsFile, "err", err)
+			os.Exit(1)
+		}
+		if *mcpOn {
+			logger.Error("--web.mcp does not support --config.targets yet; turn one of them off")
+			os.Exit(1)
+		}
+	case *dsn != "":
+		specs = []targets.Target{{DSN: *dsn}}
+	default:
+		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN, or list servers in --config.targets")
+		os.Exit(1)
+	}
+	if *refreshInterval < 0 {
+		logger.Error("invalid flag: --pgsm.refresh-interval must be 0 or more")
 		os.Exit(1)
 	}
 
@@ -134,20 +162,11 @@ func main() {
 		}
 	}
 
-	// pgxpool.New only parses the DSN; it connects lazily. So the exporter
-	// starts even if PostgreSQL is down, and reports pg_up 0 meanwhile.
-	pool, err := pgxpool.New(context.Background(), *dsn)
-	if err != nil {
-		logger.Error("invalid DSN", "err", err)
-		os.Exit(1)
-	}
-	defer pool.Close()
+	// ctx is cancelled when we receive Ctrl-C or SIGTERM (docker stop).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	// Our own registry, rather than the global default one, so we choose
-	// exactly which collectors appear on /metrics.
-	reg := prometheus.NewRegistry()
-	src := collector.PGSource{Pool: pool}
-	coll := collector.New(src, collector.Config{
+	cfg := collector.Config{
 		TopN:          *topN,
 		HistogramTopN: *histTopN,
 		ErrorsTopN:    *errTopN,
@@ -160,20 +179,39 @@ func main() {
 		CompareRetention: *compareRetention,
 		CompareBy:        compareField,
 		CompareValues:    *compareValues,
-	}, logger)
-	mods := module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, *timeout)
-	if err := mods.Err(); err != nil {
-		logger.Error("invalid module configuration", "err", err)
-		os.Exit(1)
 	}
-	reg.MustRegister(
-		coll,
-		mods,
+	var watched []*target
+	for _, spec := range specs {
+		t, err := newTarget(spec, cfg, modules, *timeout, logger)
+		if err != nil {
+			logger.Error("cannot set up target", "target", spec.Name, "err", err)
+			os.Exit(1)
+		}
+		defer t.pool.Close()
+		watched = append(watched, t)
+		if *refreshInterval > 0 {
+			go t.coll.RunRefresh(ctx, *refreshInterval)
+		}
+	}
+	if len(specs) > 1 || specs[0].Name != "" {
+		logger.Info("watching targets", "count", len(watched), "file", *targetsFile)
+	}
+
+	// /metrics gathers the process-wide metrics once, plus every target's
+	// collectors, labelled with its name in multi-target mode. One registry
+	// runs all collectors concurrently, so a target that is down costs the
+	// scrape one --scrape.timeout, not one per target.
+	all := prometheus.NewRegistry()
+	all.MustRegister(
 		// pgsm_exporter_build_info{version, revision, goversion, ...} 1
 		versioncollector.NewCollector(program),
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
+	for _, t := range watched {
+		t.register(all)
+	}
+	var reg prometheus.Gatherer = all
 
 	if *otlpEndpoint != "" {
 		stopOTLP, err := otlp.Start(context.Background(), otlp.Config{
@@ -195,7 +233,7 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	mux.Handle("/metrics", metricsHandler(reg, watched))
 	// Liveness of the exporter process only. Whether PostgreSQL is
 	// reachable is pg_up's job, so a database outage does not get the
 	// exporter restarted.
@@ -206,17 +244,24 @@ func main() {
 		{Address: "metrics", Text: "Metrics"},
 		{Address: "-/healthy", Text: "Health"},
 	}
-	queries := api.NewQueries(src, coll, *timeout, logger)
-	queries.SetRegressionThresholds(*regressionMinCalls, *regressionFactor)
+	apis := map[string]http.Handler{}
+	for _, t := range watched {
+		t.queries.SetRegressionThresholds(*regressionMinCalls, *regressionFactor)
+		apis[t.name] = api.New(t.queries)
+	}
 	if *queryAPI {
-		mux.Handle("/api/v1/", api.New(queries))
+		if h, single := apis[""]; single {
+			mux.Handle("/api/v1/", h)
+		} else {
+			mux.Handle("/api/v1/", api.Targets(apis))
+		}
 		links = append(links,
 			web.LandingLinks{Address: "api/v1/queries", Text: "Tracked queries (JSON)"},
 			web.LandingLinks{Address: "api/v1/report?format=markdown", Text: "Snapshot report with advisor findings"},
 			web.LandingLinks{Address: "api/v1/compare", Text: "Queries slower than a day ago (JSON)"})
 	}
 	if *mcpOn {
-		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(queries, version.Version)))
+		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(watched[0].queries, version.Version)))
 		logger.Info("serving MCP", "path", "/mcp")
 	}
 	landing, err := web.NewLandingPage(web.LandingConfig{
@@ -243,10 +288,6 @@ func main() {
 		WebConfigFile:      webConfig,
 	}
 
-	// ctx is cancelled when we receive Ctrl-C or SIGTERM (docker stop).
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	// Serve in a goroutine so main can wait for a shutdown signal.
 	go func() {
 		// web.ListenAndServe logs the address and whether TLS is on.
@@ -269,4 +310,86 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// target is one watched server: its connection pool, collectors and the
+// registry its metrics are gathered from.
+type target struct {
+	name    string // "" for --pg.dsn: no target label
+	pool    *pgxpool.Pool
+	coll    *collector.Collector
+	reg     *prometheus.Registry // this target only, for /metrics?target=
+	queries *api.Queries
+	// collectors are registered in reg and in the combined registry.
+	collectors []prometheus.Collector
+}
+
+// register adds the target's collectors to r, with the target label in
+// multi-target mode.
+func (t *target) register(r prometheus.Registerer) {
+	if t.name != "" {
+		r = prometheus.WrapRegistererWith(prometheus.Labels{"target": t.name}, r)
+	}
+	r.MustRegister(t.collectors...)
+}
+
+func newTarget(spec targets.Target, cfg collector.Config, modules *module.Selection, timeout time.Duration, logger *slog.Logger) (*target, error) {
+	dsn, err := spec.ResolveDSN()
+	if err != nil {
+		return nil, err
+	}
+	if spec.Name != "" {
+		logger = logger.With("target", spec.Name)
+	}
+	// pgxpool.New only parses the DSN; it connects lazily. So the exporter
+	// starts even if PostgreSQL is down, and reports pg_up 0 meanwhile.
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		return nil, fmt.Errorf("invalid DSN: %w", err)
+	}
+	src := collector.PGSource{Pool: pool}
+	coll := collector.New(src, cfg, logger)
+	mods := module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, timeout)
+	if err := mods.Err(); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("invalid module configuration: %w", err)
+	}
+	// Our own registries, rather than the global default one, so we
+	// choose exactly which collectors appear on /metrics.
+	t := &target{
+		name:       spec.Name,
+		pool:       pool,
+		coll:       coll,
+		reg:        prometheus.NewRegistry(),
+		queries:    api.NewQueries(src, coll, timeout, logger),
+		collectors: []prometheus.Collector{coll, mods},
+	}
+	t.register(t.reg)
+	return t, nil
+}
+
+// metricsHandler serves every target's metrics, or with ?target=<name>
+// only that target's, so a Prometheus job per target can scrape them
+// separately.
+func metricsHandler(all prometheus.Gatherer, watched []*target) http.Handler {
+	one := map[string]http.Handler{}
+	for _, t := range watched {
+		if t.name != "" {
+			one[t.name] = promhttp.HandlerFor(t.reg, promhttp.HandlerOpts{})
+		}
+	}
+	whole := promhttp.HandlerFor(all, promhttp.HandlerOpts{})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("target")
+		if name == "" {
+			whole.ServeHTTP(w, r)
+			return
+		}
+		h, ok := one[name]
+		if !ok {
+			http.Error(w, "unknown target "+name, http.StatusNotFound)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
