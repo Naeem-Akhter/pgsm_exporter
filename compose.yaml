@@ -72,6 +72,9 @@ services:
       PGUSER: postgres
       PGPASSWORD: postgres
       PGDATABASE: postgres
+      # How long /checkout takes, in seconds. Its SLO allows 252 ms; burn
+      # the error budget with: CHECKOUT_SLEEP=0.3 docker compose up -d workload
+      CHECKOUT_SLEEP: ${CHECKOUT_SLEEP:-0.2}
     volumes:
       - ./docker/workload:/workload:ro
     entrypoint: ["sh", "-c"]
@@ -83,7 +86,7 @@ services:
         # (pgbench stops a client on any error, so it runs from psql.)
         while true; do psql -qc 'SELECT 1/0' 2>/dev/null; sleep 3; done &
         while true; do
-          pgbench -n -c 2 -R 20 -T 600 \
+          pgbench -n -c 2 -R 20 -T 600 -D checkout_sleep="$$CHECKOUT_SLEEP" \
             -b tpcb-like@10 -b select-only@10 \
             -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2
         done
@@ -97,6 +100,8 @@ services:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./docs/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ./docs/rules.yml:/etc/prometheus/rules.yml:ro
+      # The demo's latency SLO on /checkout (mixin/demo-slo.libsonnet).
+      - ./docs/slo/demo-rules.yml:/etc/prometheus/slo.yml:ro
     ports:
       - "9090:9090"
     depends_on:

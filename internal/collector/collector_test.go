@@ -396,7 +396,8 @@ pg_stat_monitor_query_plans{datname="",queryid="1",username=""} 2
 
 // TestWorkload checks load is grouped by application name and a
 // sqlcommenter key, adds up across scrapes, and that groups beyond the
-// limit go to "__other__".
+// limit go to "__other__". Latency histograms add up range by range, and a
+// group without one (a row from before the histogram was read) has none.
 func TestWorkload(t *testing.T) {
 	src := &fakeSource{
 		version: "2.4.1",
@@ -406,13 +407,13 @@ func TestWorkload(t *testing.T) {
 		},
 		wlBatches: [][]WorkloadStat{
 			{
-				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Forders',db_driver='pgx'*/", LastBucket: at(1), Calls: 3, ExecTimeMillis: 300, Rows: 3},
+				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Forders',db_driver='pgx'*/", LastBucket: at(1), Calls: 3, ExecTimeMillis: 300, Rows: 3, Resp: []int64{0, 2, 1}},
 				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Fusers'*/", LastBucket: at(1), Calls: 1, ExecTimeMillis: 100, Rows: 1},
 			},
 			{
-				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Forders'*/", LastBucket: at(2), Calls: 2, ExecTimeMillis: 200, Rows: 2},
+				{Datname: "app", ApplicationName: "api", Comments: "/*route='%2Forders'*/", LastBucket: at(2), Calls: 2, ExecTimeMillis: 200, Rows: 2, Resp: []int64{1, 1, 0}},
 				// A third group: over the limit of 2, so it goes to __other__.
-				{Datname: "app", ApplicationName: "batch", LastBucket: at(2), Calls: 5, ExecTimeMillis: 5000, Rows: 50},
+				{Datname: "app", ApplicationName: "batch", LastBucket: at(2), Calls: 5, ExecTimeMillis: 5000, Rows: 50, Resp: []int64{0, 0, 5}},
 			},
 		},
 	}
@@ -438,6 +439,18 @@ pg_stat_monitor_workload_calls_total{application_name="api",datname="app",route=
 pg_stat_monitor_workload_exec_time_seconds_total{application_name="__other__",datname="app",route="__other__"} 5
 pg_stat_monitor_workload_exec_time_seconds_total{application_name="api",datname="app",route="/orders"} 0.5
 pg_stat_monitor_workload_exec_time_seconds_total{application_name="api",datname="app",route="/users"} 0.1
+# HELP pg_stat_monitor_workload_latency_seconds Execution time per call of all queries, as pg_stat_monitor's histogram, by database and --pgsm.group-by fields, since the exporter started.
+# TYPE pg_stat_monitor_workload_latency_seconds histogram
+pg_stat_monitor_workload_latency_seconds_bucket{application_name="__other__",datname="app",route="__other__",le="0.001"} 0
+pg_stat_monitor_workload_latency_seconds_bucket{application_name="__other__",datname="app",route="__other__",le="0.01"} 0
+pg_stat_monitor_workload_latency_seconds_bucket{application_name="__other__",datname="app",route="__other__",le="+Inf"} 5
+pg_stat_monitor_workload_latency_seconds_sum{application_name="__other__",datname="app",route="__other__"} 5
+pg_stat_monitor_workload_latency_seconds_count{application_name="__other__",datname="app",route="__other__"} 5
+pg_stat_monitor_workload_latency_seconds_bucket{application_name="api",datname="app",route="/orders",le="0.001"} 1
+pg_stat_monitor_workload_latency_seconds_bucket{application_name="api",datname="app",route="/orders",le="0.01"} 4
+pg_stat_monitor_workload_latency_seconds_bucket{application_name="api",datname="app",route="/orders",le="+Inf"} 5
+pg_stat_monitor_workload_latency_seconds_sum{application_name="api",datname="app",route="/orders"} 0.5
+pg_stat_monitor_workload_latency_seconds_count{application_name="api",datname="app",route="/orders"} 5
 `
 	testutil.CollectAndCount(c) // scrape 1
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want), metricNames(want)...); err != nil {

@@ -307,7 +307,18 @@ func TestIntegration(t *testing.T) {
 					if s.stat.Calls > n {
 						t.Fatalf("counted %d calls, want %d", s.stat.Calls, n)
 					}
-					return s.stat.Calls == n
+					if s.stat.Calls < n {
+						return false
+					}
+					// The latency histogram counts every call once.
+					var inHist int64
+					for _, c := range s.stat.Resp {
+						inHist += c
+					}
+					if inHist != n {
+						t.Fatalf("latency histogram counts %d calls (%v), want %d", inHist, s.stat.Resp, n)
+					}
+					return true
 				}
 			}
 			return false

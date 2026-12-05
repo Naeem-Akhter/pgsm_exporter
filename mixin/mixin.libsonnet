@@ -5,4 +5,5 @@
 (import 'config.libsonnet') +
 (import 'alerts.libsonnet') +
 (import 'rules.libsonnet') +
+(import 'slos.libsonnet') +
 (import 'dashboards.libsonnet')

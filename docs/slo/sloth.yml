@@ -1,0 +1,26 @@
+# Generated from mixin/ by `make -C mixin`; do not edit.
+labels: {}
+service: "postgresql"
+slos:
+- alerting:
+    annotations:
+      summary: "Latency SLO checkout-latency is burning its error budget"
+    labels:
+      slo: "checkout-latency"
+    name: "PgStatMonitorLatencySLO"
+    page_alert:
+      labels:
+        severity: "critical"
+    ticket_alert:
+      labels:
+        severity: "warning"
+  description: "99% of /checkout statements finish within 252 ms"
+  labels:
+    team: "orders"
+  name: "checkout-latency"
+  objective: 99
+  sli:
+    events:
+      error_query: "sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[{{.window}}])) - sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[{{.window}}]))"
+      total_query: "sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[{{.window}}]))"
+version: "prometheus/v1"
