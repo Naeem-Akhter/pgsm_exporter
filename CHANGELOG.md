@@ -5,6 +5,23 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Added
+- `/api/v1/compare?format=markdown` returns the comparison as a Markdown
+  table, like `/api/v1/report` (#38).
+- `datname` and `username` filters on `/api/v1/compare` and the
+  `compare_windows` MCP tool; counts and `limit` apply after the filter
+  (#39).
+- `--advisor.regression-min-calls` and `--advisor.regression-factor` set
+  the thresholds of the snapshot report's `query.regression` findings
+  (#40).
+- `docker/regression-demo.sh` drops the demo's primary key, waits for a
+  full 5-minute slot, shows the plan-change regression and restores the
+  key (#41).
+- The Grafana dashboard links to the comparison: a dashboard link, and a
+  per-database link on the latency panels (#42).
+
 ## v0.7.0 (2026-12-05)
 
 ### Added

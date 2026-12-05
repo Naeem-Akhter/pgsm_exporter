@@ -49,7 +49,7 @@ at the 50 top-ranked queries.
 | Advisor | Severity | Fires when |
 |---|---|---|
 | `query.seq_scan` | warning | One of the 10 top queries with a mean of at least 5 ms over at least 10 calls has a plan with `Seq Scan on t` and a `Filter:`. Needs plan capture. Constants in the filter are shown as `?`. |
-| `query.regression` | warning | One of the 5 costliest [regressions](compare.md): at least 100 calls in the last hour and in the same hour a day earlier (an hour earlier while the exporter holds less than a day), and the p95 (or mean) at least doubled. The detail names the likely cause. |
+| `query.regression` | warning | One of the 5 costliest [regressions](compare.md): at least 100 calls (`--advisor.regression-min-calls`) in the last hour and in the same hour a day earlier (an hour earlier while the exporter holds less than a day), and the p95 (or mean) at least doubled (`--advisor.regression-factor`). The detail names the likely cause. |
 | `query.cache_misses` | warning | At least 20% of the query's shared block accesses missed `shared_buffers`, and at least 10,000 blocks (78 MiB) were read. |
 | `query.slow_tail` | warning | Over at least 100 calls, the 99th percentile is at least 10 times the mean and at least 100 ms. The percentile is the upper bound of pg_stat_monitor's histogram range that holds it. |
 | `query.errors` | warning | At least 10 failed executions and at least 1% of calls (pg_stat_monitor counts failed executions in `calls`). Lists the SQLSTATEs. |

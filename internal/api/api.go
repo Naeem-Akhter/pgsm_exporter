@@ -50,6 +50,9 @@ type Comparer interface {
 type CompareParams struct {
 	Window, Offset time.Duration
 	Before, After  string
+	// Datname and Username, when set, keep only the queries of that
+	// database or user, before ranking and counting.
+	Datname, Username string
 	compare.Options
 }
 
@@ -85,6 +88,15 @@ func (q *Queries) Compare(p CompareParams) (compare.Result, error) {
 	}
 	if err != nil {
 		return compare.Result{}, err
+	}
+	if p.Datname != "" || p.Username != "" {
+		rows := cmpn.Rows[:0:0]
+		for _, r := range cmpn.Rows {
+			if (p.Datname == "" || r.Datname == p.Datname) && (p.Username == "" || r.Username == p.Username) {
+				rows = append(rows, r)
+			}
+		}
+		cmpn.Rows = rows
 	}
 	return compare.Analyze(cmpn, p.Options), nil
 }
@@ -125,12 +137,23 @@ type Queries struct {
 	timeout time.Duration
 	logger  *slog.Logger
 	cache   *cache
+	// regression holds the thresholds the snapshot report uses to find
+	// regressed queries; zero fields take compare's defaults.
+	regression compare.Options
 }
 
 // NewQueries returns a Queries. Each lookup may spend at most timeout in
 // SQL.
 func NewQueries(lookup Lookup, tracker Tracker, timeout time.Duration, logger *slog.Logger) *Queries {
 	return &Queries{lookup: lookup, tracker: tracker, timeout: timeout, logger: logger, cache: newCache(1000)}
+}
+
+// SetRegressionThresholds sets the calls each window needs and the
+// latency change that counts as regressed, for the snapshot report's
+// query.regression findings. Zero keeps compare's default (100 calls,
+// 2x). Call it before serving.
+func (q *Queries) SetRegressionThresholds(minCalls int64, factor float64) {
+	q.regression.MinCalls, q.regression.Factor = minCalls, factor
 }
 
 // Top returns the n tracked queries with the most load, ranked like the
@@ -146,10 +169,10 @@ func (q *Queries) Top(n int) []collector.TrackedQuery { return q.tracker.TopQuer
 // queries that got slower.
 func (q *Queries) Report(ctx context.Context) advisor.Report {
 	rep := advisor.Build(ctx, q.tracker.Snapshot(advisor.Scope), q, time.Now())
-	res, err := q.Compare(CompareParams{})
+	res, err := q.Compare(CompareParams{Options: q.regression})
 	var notCovered collector.NotCoveredError
 	if errors.As(err, &notCovered) {
-		res, err = q.Compare(CompareParams{Offset: time.Hour})
+		res, err = q.Compare(CompareParams{Offset: time.Hour, Options: q.regression})
 	}
 	if err == nil {
 		rep.AddFindings(advisor.RegressionFindings(res))
@@ -191,7 +214,8 @@ func (q *Queries) Get(ctx context.Context, id int64) (info collector.QueryInfo, 
 //	GET /api/v1/report             snapshot report with advisor findings;
 //	                               ?format=markdown for Markdown
 //	GET /api/v1/compare            queries that got slower: the last hour
-//	                               against a day earlier, or two releases
+//	                               against a day earlier, or two releases;
+//	                               ?format=markdown for Markdown
 //	GET /api/v1/compare/values     the releases (--pgsm.compare-by values) held
 type Handler struct {
 	queries *Queries
@@ -275,9 +299,20 @@ func (h *Handler) compare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	format := r.URL.Query().Get("format")
+	if format != "" && format != "json" && format != "markdown" && format != "md" {
+		writeError(w, http.StatusBadRequest, "format must be json or markdown")
+		return
+	}
 	res, err := h.queries.Compare(p)
 	if err != nil {
 		writeError(w, CompareStatus(err), err.Error())
+		return
+	}
+	if format == "markdown" || format == "md" {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, res.Markdown())
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -312,8 +347,8 @@ func CompareStatus(err error) int {
 	return http.StatusUnprocessableEntity
 }
 
-// ParseCompareParams reads window, offset, before, after, min_calls,
-// factor, limit and all from a query string.
+// ParseCompareParams reads window, offset, before, after, datname,
+// username, min_calls, factor, limit and all from a query string.
 func ParseCompareParams(v url.Values) (CompareParams, error) {
 	var p CompareParams
 	var err error
@@ -330,6 +365,7 @@ func ParseCompareParams(v url.Values) (CompareParams, error) {
 	}
 	p.Window, p.Offset = dur("window"), dur("offset")
 	p.Before, p.After = v.Get("before"), v.Get("after")
+	p.Datname, p.Username = v.Get("datname"), v.Get("username")
 	if (p.Before == "") != (p.After == "") && err == nil {
 		err = errors.New("give both before and after, or neither")
 	}
