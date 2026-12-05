@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased
+## v0.7.0 (2026-12-05)
 
 ### Added
 - Metric stability policy (`docs/stability.md`): every metric is stable,

@@ -44,7 +44,7 @@ resources:
   exporter-image:
     type: oci-image
     description: pgsm_exporter image
-    upstream-source: ghcr.io/naeem-akhter/pgsm_exporter:0.6.0
+    upstream-source: ghcr.io/naeem-akhter/pgsm_exporter:0.7.0
 
 requires:
   database:
