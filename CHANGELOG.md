@@ -5,6 +5,32 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Added
+- Latency SLOs with burn-rate alerts (`docs/slo.md`). Declare SLOs in the
+  mixin's `_config.slos` (workload selector, threshold, target, window)
+  to get `pgsm:slo_*` recording rules, the
+  `PgStatMonitorLatencySLOFastBurn`, `...SlowBurn` and `...NoTraffic`
+  alerts (SRE workbook multi-window, multi-burn-rate), a Sloth spec
+  (`slothSpecs`) and Pyrra resources (`pyrraSpecs`). The mixin build
+  fails when a threshold is not a pg_stat_monitor histogram edge, and
+  names the nearest edges. The compose demo has a `/checkout` SLO, and
+  `CHECKOUT_SLEEP=0.3` burns its budget.
+- `pg_stat_monitor_workload_latency_seconds` (alpha): pg_stat_monitor's
+  latency histogram per `--pgsm.group-by` group, the SLI for workload
+  SLOs. It adds one series per histogram range to each workload group.
+- Dashboard: a collapsed "Latency SLOs" row with error budget remaining,
+  burn rate and good ratio per SLO.
+
+### Changed
+- Latency histogram `le` labels are now the exact decimal of
+  pg_stat_monitor's range edges (`0.002445`, not
+  `0.0024449999999999997`), so rules can select a bucket by its `le`.
+  Affected `le` values start new series once, after the upgrade;
+  `histogram_quantile` over a window that spans the upgrade can be off
+  for that window.
+
 ## v0.7.0 (2026-12-05)
 
 ### Added

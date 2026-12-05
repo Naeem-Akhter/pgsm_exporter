@@ -1,0 +1,106 @@
+# Generated from mixin/ by `make -C mixin`; do not edit.
+groups:
+- name: "pgsm_exporter.slo.rules"
+  rules:
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[5m])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[5m])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate5m"
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[30m])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[30m])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate30m"
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[1h])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[1h])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate1h"
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[2h])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[2h])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate2h"
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[6h])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[6h])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate6h"
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[1d])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[1d])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate1d"
+  - expr: "1 - (sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[3d])) / sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[3d])))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_errors:ratio_rate3d"
+  - expr: "sum(rate(pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}[5m]))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_good:rate5m"
+  - expr: "sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[5m]))"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_total:rate5m"
+  - expr: "vector(0.99)"
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_objective:ratio"
+  - expr: |
+      1 - (
+        1 - sum_over_time(pgsm:slo_good:rate5m{slo="checkout-latency"}[28d]) / sum_over_time(pgsm:slo_total:rate5m{slo="checkout-latency"}[28d])
+      ) / 0.01
+    labels:
+      slo: "checkout-latency"
+    record: "pgsm:slo_error_budget_remaining:ratio"
+- name: "pgsm_exporter.slo"
+  rules:
+  - alert: "PgStatMonitorLatencySLOFastBurn"
+    annotations:
+      description: "Objective: 99% of statements under 252.174 ms over 28d. {{ $value | humanizePercentage }} of statements are slower than that; at this rate the whole budget is gone in under 5 days."
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorlatencyslofastburn"
+      summary: "Latency SLO checkout-latency is burning its error budget fast"
+    expr: |
+      (
+      pgsm:slo_errors:ratio_rate1h{slo="checkout-latency"} > (14.4 * 0.01)
+      and
+      pgsm:slo_errors:ratio_rate5m{slo="checkout-latency"} > (14.4 * 0.01)
+      )
+      or
+      (
+      pgsm:slo_errors:ratio_rate6h{slo="checkout-latency"} > (6 * 0.01)
+      and
+      pgsm:slo_errors:ratio_rate30m{slo="checkout-latency"} > (6 * 0.01)
+      )
+    labels:
+      severity: "critical"
+      slo: "checkout-latency"
+      team: "orders"
+  - alert: "PgStatMonitorLatencySLOSlowBurn"
+    annotations:
+      description: "Objective: 99% of statements under 252.174 ms over 28d. {{ $value | humanizePercentage }} of statements are slower than that; the budget will not last the window at this rate."
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorlatencysloslowburn"
+      summary: "Latency SLO checkout-latency is burning its error budget"
+    expr: |
+      (
+      pgsm:slo_errors:ratio_rate1d{slo="checkout-latency"} > (3 * 0.01)
+      and
+      pgsm:slo_errors:ratio_rate2h{slo="checkout-latency"} > (3 * 0.01)
+      )
+      or
+      (
+      pgsm:slo_errors:ratio_rate3d{slo="checkout-latency"} > (1 * 0.01)
+      and
+      pgsm:slo_errors:ratio_rate6h{slo="checkout-latency"} > (1 * 0.01)
+      )
+    labels:
+      severity: "warning"
+      slo: "checkout-latency"
+      team: "orders"
+  - alert: "PgStatMonitorLatencySLONoTraffic"
+    annotations:
+      description: "Its selector pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"} matches no traffic, so its burn-rate alerts cannot fire."
+      runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorlatencyslonotraffic"
+      summary: "Latency SLO checkout-latency has seen no statements for an hour"
+    expr: "absent(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}) or sum(rate(pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}[1h])) == 0"
+    for: "1h"
+    labels:
+      severity: "info"
+      slo: "checkout-latency"
+      team: "orders"

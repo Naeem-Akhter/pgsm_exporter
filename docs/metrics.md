@@ -27,6 +27,7 @@ The Stability column says how much a metric may change between releases; see the
 | `pg_stat_monitor_workload_calls_total` | counter | beta | `datname` + `--pgsm.group-by` fields | Executions of all queries, by application name and/or sqlcommenter keys |
 | `pg_stat_monitor_workload_exec_time_seconds_total` | counter | beta | same | Execution time of all queries, by group |
 | `pg_stat_monitor_workload_rows_total` | counter | beta | same | Rows returned or affected, by group |
+| `pg_stat_monitor_workload_latency_seconds` | histogram | alpha | same | Execution time per call of all queries in the group, from pg_stat_monitor's histogram; the SLI for [latency SLOs](slo.md) |
 | `pg_stat_monitor_tracked_workload_groups` | gauge | beta | | Workload groups with their own series (at most `--pgsm.group-by-limit`) |
 | `pg_stat_monitor_comments_capture_enabled` | gauge | beta | | 1 if `pgsm_extract_comments` is on; `comment.<key>` grouping needs it |
 | `pg_stat_monitor_tracked_query_errors` | gauge | stable | | (query, SQLSTATE) pairs held in memory, before the top-N cut |

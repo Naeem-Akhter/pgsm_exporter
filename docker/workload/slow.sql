@@ -1,2 +1,3 @@
 -- A deliberately slow query, so the dashboard has an obvious outlier.
-SELECT pg_sleep(0.2) /*route='%2Fcheckout',controller='orders'*/;
+-- Its length comes from pgbench -D checkout_sleep (CHECKOUT_SLEEP in compose.yaml).
+SELECT pg_sleep(:checkout_sleep) /*route='%2Fcheckout',controller='orders'*/;

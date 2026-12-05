@@ -5,7 +5,8 @@ JSONNET ?= go run github.com/google/go-jsonnet/cmd/jsonnet@v0.22.0
 HEADER  = \# Generated from mixin/ by `make -C mixin`; do not edit.
 
 all: ../docs/alerts.yml ../docs/rules.yml ../deploy/helm/pgsm-exporter/files/alerts.yml ../deploy/helm/pgsm-exporter/files/rules.yml ../docker/grafana/dashboards/pgsm.json \
-     ../charm/src/prometheus_alert_rules/pgsm.rules ../charm/src/grafana_dashboards/pgsm.json
+     ../charm/src/prometheus_alert_rules/pgsm.rules ../charm/src/grafana_dashboards/pgsm.json \
+     ../docs/slo/demo-rules.yml ../docs/slo/sloth.yml ../docs/slo/pyrra.yml
 
 ../docs/alerts.yml: *.libsonnet
 	( echo '$(HEADER)'; $(JSONNET) -S -e 'std.manifestYamlDoc((import "mixin.libsonnet").prometheusAlerts, quote_keys=false)' ) > $@
@@ -28,5 +29,19 @@ all: ../docs/alerts.yml ../docs/rules.yml ../deploy/helm/pgsm-exporter/files/ale
 
 ../charm/src/grafana_dashboards/pgsm.json: ../docker/grafana/dashboards/pgsm.json
 	mkdir -p $(@D) && cp $< $@
+
+# The demo's latency SLO (demo-slo.libsonnet): its rules and alerts, which
+# the compose Prometheus loads, and the same SLO as Sloth and Pyrra specs.
+SLO_GROUPS = local m = import "demo-slo.libsonnet"; local slo(g) = std.startsWith(g.name, "pgsm_exporter.slo"); \
+	{ groups: std.filter(slo, m.prometheusRules.groups) + std.filter(slo, m.prometheusAlerts.groups) }
+
+../docs/slo/demo-rules.yml: *.libsonnet
+	mkdir -p $(@D) && ( echo '$(HEADER)'; $(JSONNET) -S -e 'std.manifestYamlDoc($(SLO_GROUPS), quote_keys=false)' ) > $@
+
+../docs/slo/sloth.yml: *.libsonnet
+	mkdir -p $(@D) && ( echo '$(HEADER)'; $(JSONNET) -S -e 'std.manifestYamlDoc((import "demo-slo.libsonnet").slothSpecs, quote_keys=false)' ) > $@
+
+../docs/slo/pyrra.yml: *.libsonnet
+	mkdir -p $(@D) && ( echo '$(HEADER)'; $(JSONNET) -S -e 'std.manifestYamlStream((import "demo-slo.libsonnet").pyrraSpecs, quote_keys=false)' ) > $@
 
 .PHONY: all

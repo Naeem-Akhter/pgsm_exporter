@@ -205,3 +205,62 @@ application bug.
 application pools, set `idle_in_transaction_session_timeout`. Raising
 `max_connections` costs memory per connection; prefer pooling.
 
+
+## PgStatMonitorLatencySLOFastBurn
+
+Generated only for the latency SLOs you configure in the mixin
+(`_config.slos`); see [Latency SLOs](../slo.md).
+
+**Meaning.** The SLO's statements are slower than its threshold often
+enough to spend 2% of a 30-day error budget in an hour, or 5% in six
+hours (burn rate 14.4 or 6, the
+[SRE workbook](https://sre.google/workbook/alerting-on-slos/) values).
+Both a long and a short window must agree, so the alert stops soon after
+the problem does.
+
+**Diagnose.** Find which statements in the workload got slow: open
+`/api/v1/compare` (the last hour against the same hour a day earlier) or
+ask the `compare_windows` MCP tool; a plan change, more rows per call or
+more disk reads is named as the cause. On the dashboard, the "Latency
+SLOs" row shows the burn rate per SLO, and the per-query p99 panels show
+which `queryid` moved. Check `PgStatMonitorPlanChangeSlower` and
+`PgLocksBlockedTooLong` for the same period.
+
+**Fix.** Depends on the cause: an index or `ANALYZE` for a plan change,
+the deploy that changed the query, or the session holding a lock. If the
+threshold no longer matches what users need, change the SLO rather than
+silencing the alert.
+
+## PgStatMonitorLatencySLOSlowBurn
+
+**Meaning.** The SLO spends its error budget faster than the window
+allows (10% of it in a day, or in three days at burn rate 1). Nobody
+needs to be woken up, but at this rate the SLO will be missed.
+
+**Diagnose.** As for the fast burn, over longer windows: compare the last
+day with the week before (`/api/v1/compare?window=24h&offset=7d` within
+`--pgsm.compare-retention`, or the dashboard). Slow burns are usually
+data growth, a creeping plan change or a new caller of the route.
+
+**Fix.** Plan the work (an index, a rewrite, a partition) before the
+budget runs out; `pgsm:slo_error_budget_remaining:ratio` shows how much
+time is left.
+
+## PgStatMonitorLatencySLONoTraffic
+
+**Meaning.** The SLO's selector has matched no statements for an hour.
+Its burn-rate alerts cannot fire, so the SLO is reporting nothing, not
+success.
+
+**Diagnose.** Check `pg_stat_monitor_workload_latency_seconds_count` for
+the labels the SLO selects. Common causes: the route or application was
+renamed; the workload moved under `__other__` because
+`--pgsm.group-by-limit` was reached (see
+`pg_stat_monitor_tracked_workload_groups`); `--pgsm.group-by` or
+`pgsm_extract_comments` was turned off; or, for a `source: 'query'` SLO,
+the `queryid` changed after a major upgrade or a schema change. A
+route that is legitimately idle at night also fires this; raise its
+`for` or drop the alert for that SLO.
+
+**Fix.** Update the SLO's selector, raise `--pgsm.group-by-limit`, or
+turn the setting back on.
