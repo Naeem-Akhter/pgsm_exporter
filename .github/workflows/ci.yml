@@ -49,6 +49,19 @@ jobs:
           go vet -tags integration ./...
       - name: Unit tests
         run: go test -race ./...
+      # The unit tests check metrics.lock matches the code; this checks the
+      # change to metrics.lock follows docs/stability.md.
+      - name: Metric stability policy
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          if git show FETCH_HEAD:metrics.lock > "$RUNNER_TEMP/base.lock" 2>/dev/null; then
+            hack/check-metrics-lock.sh "$RUNNER_TEMP/base.lock" metrics.lock
+          else
+            echo "base branch has no metrics.lock yet; nothing to compare"
+          fi
       - name: Build
         run: go build -o bin/pgsm_exporter ./cmd/pgsm_exporter
 

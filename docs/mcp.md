@@ -11,7 +11,7 @@ It is off by default.
 
 ## Tools
 
-All four tools are read-only and annotated as such. They answer from
+All five tools are read-only and annotated as such. They answer from
 the exporter's in-memory totals and from pg_stat_monitor; none runs SQL
 the client chooses.
 
@@ -20,6 +20,7 @@ the client chooses.
 | `top_queries` | `limit` (1 to 100, default 20) | Tracked queries ranked like the metrics: `queryid`, `datname`, `username`, `calls`, `exec_time_seconds`, `mean_time_ms`, `plan_changes` |
 | `plan_changes` | `limit` (1 to 100, default 20) | Tracked queries whose most-used plan changed at least once, most changes first. Empty unless `pg_stat_monitor.pgsm_enable_query_plan = on` |
 | `snapshot_report` | none | The [snapshot report](advisors.md): settings, totals, top queries and advisor findings, as Markdown text plus JSON. A good first call for "why is the database slow?" |
+| `compare_windows` | `window`, `offset` (e.g. `1h`, `24h`), or `before` and `after` (two releases); `min_calls`, `factor`, `limit` | [What got slower, and why](compare.md): the queries that got slower than a day earlier (or than the previous release), costliest first, with the likely cause, as Markdown text plus JSON. For "why is it slower than yesterday?" or "did the deploy make anything slower?" |
 | `get_query` | `queryid` (decimal string) | The same object as [`/api/v1/queries/{queryid}`](query-api.md): text, command, relations, newest plan, databases, users, applications, last seen, `cached` |
 
 Counts are totals since the exporter started tracking each query;

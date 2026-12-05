@@ -47,7 +47,10 @@
         },
         {
           // The 99th percentile of a query is several times its own value
-          // a day earlier, and the query runs often enough to matter.
+          // a day earlier. The query must have run often enough in both
+          // windows for both percentiles to mean something, and take a
+          // real share of the database's execution time, so a rarely used
+          // query that got slower does not page anyone.
           alert: 'PgStatMonitorQueryLatencyRegression',
           expr: |||
             (
@@ -57,13 +60,21 @@
             )
             and on (%(by)s, datname, username, queryid)
               sum by (%(by)s, datname, username, queryid) (rate(pg_stat_monitor_query_calls_total{%(sel)s}[15m])) > %(calls)s
-          ||| % { now: p99('15m'), before: p99('15m', '1d'), factor: c.latencyRegressionFactor, by: by, sel: sel, calls: c.minCallsPerSecond },
+            and on (%(by)s, datname, username, queryid)
+              sum by (%(by)s, datname, username, queryid) (rate(pg_stat_monitor_query_calls_total{%(sel)s}[15m] offset 1d)) > %(calls)s
+            and on (%(by)s, datname, username, queryid)
+              (
+                sum by (%(by)s, datname, username, queryid) (rate(pg_stat_monitor_query_exec_time_seconds_total{%(sel)s}[15m]))
+                / on (%(by)s) group_left
+                sum by (%(by)s) (rate(pg_stat_monitor_query_exec_time_seconds_total{%(sel)s}[15m]))
+              ) > %(share)s
+          ||| % { now: p99('15m'), before: p99('15m', '1d'), factor: c.latencyRegressionFactor, by: by, sel: sel, calls: c.minCallsPerSecond, share: c.latencyRegressionMinShare },
           'for': '15m',
           labels: { severity: 'warning' },
           annotations: {
             runbook_url: runbook('PgStatMonitorQueryLatencyRegression'),
             summary: 'p99 latency of query {{ $labels.queryid }} in {{ $labels.datname }} is %sx higher than a day ago' % c.latencyRegressionFactor,
-            description: 'Now {{ $value | humanizeDuration }}. See the SQL at /api/v1/queries/{{ $labels.queryid }} on the exporter.',
+            description: 'Now {{ $value | humanizeDuration }}. The exporter names the likely cause (plan, rows, cache, load) at /api/v1/compare, and shows the SQL at /api/v1/queries/{{ $labels.queryid }}.',
           },
         },
         {

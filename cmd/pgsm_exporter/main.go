@@ -63,10 +63,16 @@ func main() {
 		"Export at most this many workload groups; load from later groups is counted under the value __other__")
 	halfLife := flag.Duration("pgsm.rank-half-life", 15*time.Minute,
 		"Rank queries for the top-N cuts by recent execution time, which counts half as much after each half-life; 0 ranks by total time since tracking started")
+	compareRetention := flag.Duration("pgsm.compare-retention", 25*time.Hour,
+		"Keep per-query sums per 5-minute slot for this long, for /api/v1/compare and the compare_windows tool (the last hour against the same hour a day earlier needs 25h; 0 disables the comparison)")
+	compareBy := flag.String("pgsm.compare-by", os.Getenv("PGSM_EXPORTER_COMPARE_BY"),
+		"Also compare queries between values of this key, such as releases: application_name or comment.<key> for an sqlcommenter key, e.g. comment.release (env PGSM_EXPORTER_COMPARE_BY; empty disables). Values are kept in memory, never as labels")
+	compareValues := flag.Int("pgsm.compare-values", 5,
+		"Keep per-query totals for this many of the most recent --pgsm.compare-by values")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
-		"Serve /api/v1/queries (SQL text, plans and users of a queryid) and /api/v1/report (snapshot report with advisor findings), as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
+		"Serve /api/v1/queries (SQL text, plans and users of a queryid), /api/v1/report (snapshot report with advisor findings) and /api/v1/compare (queries that got slower), as JSON. Query text can contain literal values; protect it like the database logs (see --web.config.file)")
 	mcpOn := flag.Bool("web.mcp", false,
 		"Serve /mcp: a read-only Model Context Protocol server, so an AI assistant can ask for the top queries, plan changes and the SQL behind a queryid. Same data and protection as --web.query-api")
 	otlpEndpoint := flag.String("otlp.endpoint", os.Getenv("PGSM_EXPORTER_OTLP_ENDPOINT"),
@@ -94,6 +100,20 @@ func main() {
 	fields, err := collector.ParseGroupBy(*groupBy)
 	if err != nil {
 		logger.Error("invalid flag", "err", err)
+		os.Exit(1)
+	}
+
+	var compareField *collector.GroupField
+	if *compareBy != "" {
+		cf, err := collector.ParseGroupBy(*compareBy)
+		if err != nil || len(cf) != 1 {
+			logger.Error("invalid flag: --pgsm.compare-by takes one key: application_name or comment.<key>", "value", *compareBy, "err", err)
+			os.Exit(1)
+		}
+		compareField = &cf[0]
+	}
+	if *compareRetention < 0 || *compareValues < 2 {
+		logger.Error("invalid flag: --pgsm.compare-retention must be 0 or more and --pgsm.compare-values at least 2")
 		os.Exit(1)
 	}
 
@@ -127,6 +147,10 @@ func main() {
 		ScrapeTimeout: *timeout,
 		GroupBy:       fields,
 		GroupLimit:    *groupLimit,
+
+		CompareRetention: *compareRetention,
+		CompareBy:        compareField,
+		CompareValues:    *compareValues,
 	}, logger)
 	mods := module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, *timeout)
 	if err := mods.Err(); err != nil {
@@ -178,7 +202,8 @@ func main() {
 		mux.Handle("/api/v1/", api.New(queries))
 		links = append(links,
 			web.LandingLinks{Address: "api/v1/queries", Text: "Tracked queries (JSON)"},
-			web.LandingLinks{Address: "api/v1/report?format=markdown", Text: "Snapshot report with advisor findings"})
+			web.LandingLinks{Address: "api/v1/report?format=markdown", Text: "Snapshot report with advisor findings"},
+			web.LandingLinks{Address: "api/v1/compare", Text: "Queries slower than a day ago (JSON)"})
 	}
 	if *mcpOn {
 		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(queries, version.Version)))

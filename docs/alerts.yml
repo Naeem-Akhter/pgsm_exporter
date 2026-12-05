@@ -28,7 +28,7 @@ groups:
       severity: "warning"
   - alert: "PgStatMonitorQueryLatencyRegression"
     annotations:
-      description: "Now {{ $value | humanizeDuration }}. See the SQL at /api/v1/queries/{{ $labels.queryid }} on the exporter."
+      description: "Now {{ $value | humanizeDuration }}. The exporter names the likely cause (plan, rows, cache, load) at /api/v1/compare, and shows the SQL at /api/v1/queries/{{ $labels.queryid }}."
       runbook_url: "https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorquerylatencyregression"
       summary: "p99 latency of query {{ $labels.queryid }} in {{ $labels.datname }} is 3x higher than a day ago"
     expr: |
@@ -39,6 +39,14 @@ groups:
       )
       and on (instance, datname, username, queryid)
         sum by (instance, datname, username, queryid) (rate(pg_stat_monitor_query_calls_total{}[15m])) > 0.10000000000000001
+      and on (instance, datname, username, queryid)
+        sum by (instance, datname, username, queryid) (rate(pg_stat_monitor_query_calls_total{}[15m] offset 1d)) > 0.10000000000000001
+      and on (instance, datname, username, queryid)
+        (
+          sum by (instance, datname, username, queryid) (rate(pg_stat_monitor_query_exec_time_seconds_total{}[15m]))
+          / on (instance) group_left
+          sum by (instance) (rate(pg_stat_monitor_query_exec_time_seconds_total{}[15m]))
+        ) > 0.01
     for: "15m"
     labels:
       severity: "warning"

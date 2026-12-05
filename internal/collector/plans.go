@@ -4,6 +4,7 @@ import (
 	"hash/fnv"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -44,12 +45,73 @@ func planShape(plan string) uint64 {
 	return h.Sum64()
 }
 
+// maxPlanEvents bounds the plan history remembered per query.
+const maxPlanEvents = 16
+
 // planState is what the exporter remembers about one query's plans.
 type planState struct {
 	current    uint64              // shape of the plan used most in the newest bucket
 	shapes     map[uint64]struct{} // distinct shapes seen, up to maxPlanShapes
 	changes    int64               // times the most-used plan differed from the bucket before
 	lastBucket time.Time
+	// events records when each plan became the most used, oldest first:
+	// the first plan seen, then every change. At most maxPlanEvents; the
+	// oldest are dropped.
+	events []PlanEvent
+	// summaries describe each shape in a few words, e.g. "Seq Scan on
+	// orders"; at most maxPlanShapes.
+	summaries map[uint64]string
+}
+
+// PlanEvent is the moment a query's most-used plan became Shape.
+type PlanEvent struct {
+	At    time.Time // start of the first bucket that used it most
+	Shape uint64
+}
+
+// shapeAt returns the most-used plan as of t: the shape of the newest
+// event at or before t. ok is false when t is before the oldest event
+// remembered.
+func (p *planState) shapeAt(t time.Time) (shape uint64, at time.Time, ok bool) {
+	for i := len(p.events) - 1; i >= 0; i-- {
+		if !p.events[i].At.After(t) {
+			return p.events[i].Shape, p.events[i].At, true
+		}
+	}
+	return 0, time.Time{}, false
+}
+
+func (p *planState) record(at time.Time, shape uint64) {
+	p.events = append(p.events, PlanEvent{At: at, Shape: shape})
+	if len(p.events) > maxPlanEvents {
+		p.events = slices.Delete(p.events, 0, len(p.events)-maxPlanEvents)
+	}
+}
+
+// planNode matches a plan line that names a node: "Seq Scan on orders",
+// "->  Index Scan using orders_pkey on orders". Detail lines such as
+// "Filter: ..." or "Index Cond: ..." have a colon and do not match.
+var planNode = regexp.MustCompile(`^\s*(?:->\s+)?([A-Z][A-Za-z ]*[A-Za-z](?: using \S+)?(?: on \S+(?: \S+)?)?)\s*(?:\(|$)`)
+
+// maxSummaryNodes is how many plan nodes a summary names.
+const maxSummaryNodes = 4
+
+// PlanSummary describes a plan by its first few nodes, outermost first,
+// e.g. "Aggregate > Seq Scan on orders". Constants are not shown.
+func PlanSummary(plan string) string {
+	var nodes []string
+	for _, line := range strings.Split(plan, "\n") {
+		if strings.Contains(line, ":") {
+			continue
+		}
+		if m := planNode.FindStringSubmatch(line); m != nil {
+			nodes = append(nodes, StripConstants(m[1]))
+			if len(nodes) == maxSummaryNodes {
+				break
+			}
+		}
+	}
+	return strings.Join(nodes, " > ")
 }
 
 // addPlans updates the plan state with newly completed buckets. For each
@@ -65,14 +127,18 @@ func (t *totals) addPlans(stats []PlanStat) {
 		shape uint64
 		calls int64
 	}
-	// Calls per shape for each (query, bucket).
+	// Calls per shape for each (query, bucket), and one plan text per
+	// shape for its summary.
 	perBucket := make(map[qb]map[uint64]int64)
+	texts := make(map[uint64]string)
 	for _, s := range stats {
 		k := qb{queryKey{s.Datname, s.Username, s.QueryID}, s.Bucket}
 		if perBucket[k] == nil {
 			perBucket[k] = make(map[uint64]int64)
 		}
-		perBucket[k][planShape(s.Plan)] += s.Calls
+		shape := planShape(s.Plan)
+		perBucket[k][shape] += s.Calls
+		texts[shape] = s.Plan
 	}
 
 	// Pick each bucket's plan, then apply buckets oldest first, so a
@@ -93,14 +159,19 @@ func (t *totals) addPlans(stats []PlanStat) {
 		}
 		st, ok := t.byPlan[k.queryKey]
 		if !ok {
-			st = &planState{current: best.shape, shapes: map[uint64]struct{}{}}
+			st = &planState{current: best.shape, shapes: map[uint64]struct{}{}, summaries: map[uint64]string{}}
 			t.byPlan[k.queryKey] = st
+			st.record(k.bucket, best.shape)
 		} else if best.shape != st.current {
 			st.changes++
 			st.current = best.shape
+			st.record(k.bucket, best.shape)
 		}
 		if len(st.shapes) < maxPlanShapes {
 			st.shapes[best.shape] = struct{}{}
+		}
+		if _, ok := st.summaries[best.shape]; !ok && len(st.summaries) < maxPlanShapes {
+			st.summaries[best.shape] = PlanSummary(texts[best.shape])
 		}
 		if k.bucket.After(st.lastBucket) {
 			st.lastBucket = k.bucket

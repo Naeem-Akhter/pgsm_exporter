@@ -7,6 +7,40 @@ of the public interface.
 
 ## Unreleased
 
+### Added
+- Metric stability policy (`docs/stability.md`): every metric is stable,
+  beta, alpha or deprecated, listed with its labels in `metrics.lock`.
+  A unit test fails when the metrics and `metrics.lock` differ, and a
+  pull request check fails when a stable or beta metric is removed,
+  relabelled or demoted without being deprecated first. The metrics
+  tables show each metric's level.
+- Query comparison: `/api/v1/compare` and the `compare_windows` MCP tool
+  compare every tracked query between the last hour and the same hour a
+  day earlier (`window`, `offset`), rank the ones that got slower by the
+  extra execution time it cost, and name the likely cause: a plan change
+  (both plans and when it switched), more rows per call, more reads from
+  disk, or more calls. The exporter keeps per-query sums per 5-minute
+  slot for `--pgsm.compare-retention` (25h; 0 disables) and the recent
+  history of each query's plan.
+- Release comparison: `--pgsm.compare-by=application_name` or
+  `comment.<key>` (an sqlcommenter key such as `release`) and
+  `/api/v1/compare?before=v41&after=v42`. Releases are kept in memory
+  (`--pgsm.compare-values`, 5), never as labels;
+  `/api/v1/compare/values` lists them.
+- `query.regression` advisor: the snapshot report lists the costliest
+  regressions with their cause.
+- Helm chart 0.4.0: `config.compareRetention`, `config.compareBy`.
+
+### Changed
+- `PgStatMonitorQueryLatencyRegression` now also needs the query to have
+  run at least `minCallsPerSecond` a day earlier and to take at least 1%
+  of the instance's execution time (`latencyRegressionMinShare`), so a
+  rarely used query that got slower does not alert. Its description and
+  runbook point to `/api/v1/compare`, which names the cause.
+- Completed buckets are read one row per query and bucket instead of one
+  per query, so the comparison can place each bucket in time. The
+  metrics are unchanged.
+
 ### Fixed
 - `otelcol/` module: require `github.com/Naeem-Akhter/pgsm_exporter`
   v0.6.0 instead of the placeholder v0.0.0, so the receiver builds

@@ -39,8 +39,10 @@ nav:
   - Getting started: getting-started.md
   - Configuration: configuration.md
   - Metrics: metrics.md
+  - Stability policy: stability.md
   - How it works: how-it-works.md
   - Query API: query-api.md
+  - What got slower, and why: compare.md
   - MCP server: mcp.md
   - Advisors and snapshot report: advisors.md
   - Optional modules: modules.md

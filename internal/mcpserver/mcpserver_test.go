@@ -172,7 +172,7 @@ func TestToolsAreReadOnly(t *testing.T) {
 			t.Errorf("%s: no output schema", tool.Name)
 		}
 	}
-	if got := strings.Join(names, ","); got != "get_query,plan_changes,snapshot_report,top_queries" {
+	if got := strings.Join(names, ","); got != "compare_windows,get_query,plan_changes,snapshot_report,top_queries" {
 		t.Errorf("tools = %s", got)
 	}
 }

@@ -171,11 +171,14 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.top-n` | | `50` | Export per-query metrics for at most this many queries |
 | `--pgsm.histogram-top-n` | | `20` | Export latency histograms for at most this many of the top queries; 0 disables |
 | `--pgsm.errors-top-n` | | `20` | Export per-query error counts for at most this many (query, SQLSTATE) pairs |
-| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries` and the [snapshot report](#advisors-and-snapshot-report) on `/api/v1/report` |
+| `--web.query-api` | | `true` | Serve the [query API](#query-api) on `/api/v1/queries`, the [snapshot report](#advisors-and-snapshot-report) on `/api/v1/report` and the [comparison](#what-got-slower-and-why) on `/api/v1/compare` |
 | `--web.mcp` | | `false` | Serve a read-only [MCP server](#mcp-server-for-ai-assistants) on `/mcp` |
 | `--pgsm.group-by` | `PGSM_EXPORTER_GROUP_BY` | (none) | Workload dimensions: `application_name` and/or `comment.<key>`; see [Workload by application and route](#workload-by-application-and-route) |
 | `--pgsm.group-by-limit` | | `100` | Export at most this many workload groups; later groups are counted under `__other__` |
 | `--pgsm.rank-half-life` | | `15m` | Rank queries for the top-N cuts by recent load; see [Which queries are exported](#which-queries-are-exported). `0` ranks by total time |
+| `--pgsm.compare-retention` | | `25h` | Keep per-query sums per 5-minute slot this long, for [comparing windows](https://naeem-akhter.github.io/pgsm_exporter/compare/); `0` disables |
+| `--pgsm.compare-by` | `PGSM_EXPORTER_COMPARE_BY` | (none) | Also [compare releases](https://naeem-akhter.github.io/pgsm_exporter/compare/#two-ways-to-compare): `application_name` or `comment.<key>` |
+| `--pgsm.compare-values` | | `5` | Releases (`--pgsm.compare-by` values) kept in memory |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--collector.health.tables-top-n` | | `10` | Tables the health module exports dead tuples for, most first |
@@ -269,40 +272,42 @@ Optional modules: `activity` needs PostgreSQL 14 or later (`query_id`,
 
 ## Metrics
 
-| Metric | Type | Labels | Meaning |
-|---|---|---|---|
-| `pg_up` | gauge | | 1 if the last scrape reached PostgreSQL |
-| `pg_stat_monitor_installed` | gauge | | 1 if the extension exists in the connected database |
-| `pg_stat_monitor_info` | gauge | `version` | Extension version; value is always 1 |
-| `pg_stat_monitor_bucket_duration_seconds` | gauge | | Length of one bucket (`pgsm_bucket_time`) |
-| `pg_stat_monitor_max_buckets` | gauge | | Buckets kept (`pgsm_max_buckets`) |
-| `pg_stat_monitor_query_calls_total` | counter | `datname`, `username`, `queryid` | Executions |
-| `pg_stat_monitor_query_exec_time_seconds_total` | counter | `datname`, `username`, `queryid` | Execution time |
-| `pg_stat_monitor_query_rows_total` | counter | `datname`, `username`, `queryid` | Rows returned or affected |
-| `pg_stat_monitor_query_shared_blks_hit_total` | counter | `datname`, `username`, `queryid` | Shared buffer hits |
-| `pg_stat_monitor_query_shared_blks_read_total` | counter | `datname`, `username`, `queryid` | Shared blocks read from disk or OS cache |
-| `pg_stat_monitor_query_latency_seconds` | histogram | `datname`, `username`, `queryid` | Execution time per call, from pg_stat_monitor's histogram (top `--pgsm.histogram-top-n` queries) |
-| `pg_stat_monitor_query_errors_total` | counter | `datname`, `username`, `queryid`, `sqlcode` | Executions that failed with ERROR or worse (top `--pgsm.errors-top-n`) |
-| `pg_stat_monitor_errors_total` | counter | `sqlcode` | Failed executions of all queries, by SQLSTATE |
-| `pg_stat_monitor_query_plan_changes_total` | counter | `datname`, `username`, `queryid` | Times the query's most-used plan changed from one bucket to the next (see [Plan changes](#plan-changes)) |
-| `pg_stat_monitor_query_plans` | gauge | `datname`, `username`, `queryid` | Distinct plans seen for the query, ignoring constants |
-| `pg_stat_monitor_query_plan_capture_enabled` | gauge | | 1 if `pgsm_enable_query_plan` is on; the plan metrics need it |
-| `pg_stat_monitor_workload_calls_total` | counter | `datname` + `--pgsm.group-by` fields | Executions of all queries, by application name and/or sqlcommenter keys |
-| `pg_stat_monitor_workload_exec_time_seconds_total` | counter | same | Execution time of all queries, by group |
-| `pg_stat_monitor_workload_rows_total` | counter | same | Rows returned or affected, by group |
-| `pg_stat_monitor_tracked_workload_groups` | gauge | | Workload groups with their own series (at most `--pgsm.group-by-limit`) |
-| `pg_stat_monitor_comments_capture_enabled` | gauge | | 1 if `pgsm_extract_comments` is on; `comment.<key>` grouping needs it |
-| `pg_stat_monitor_tracked_query_errors` | gauge | | (query, SQLSTATE) pairs held in memory, before the top-N cut |
-| `pg_stat_monitor_tracked_queries` | gauge | | Queries held in memory, before the top-N cut |
-| `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | | Start time of the newest bucket counted |
-| `pgsm_exporter_last_scrape_duration_seconds` | gauge | | Duration of the last scrape |
-| `pgsm_exporter_scrape_errors_total` | counter | `stage` | Scrape errors by stage: `ping`, `version`, `settings`, `buckets` |
-| `pgsm_exporter_missed_buckets_total` | counter | | Buckets overwritten before the exporter read them (see [Data loss](#data-loss)) |
-| `pgsm_exporter_module_enabled` | gauge | `module` | 1 if the module is switched on with `--collector.<module>` |
-| `pgsm_exporter_module_available` | gauge | `module` | 1 if an enabled module can run against the database (extension present, settings right); the log says why not |
-| `pgsm_exporter_module_scrape_duration_seconds` | gauge | `module` | Duration of the module's last scrape |
-| `pgsm_exporter_module_scrape_errors_total` | counter | `module` | Failed module scrapes |
-| `pgsm_exporter_build_info` | gauge | `version`, `revision`, `branch`, `goversion`, `goos`, `goarch`, `tags` | Build information; value is always 1 |
+The Stability column says how much a metric may change between releases; see the [stability policy](https://naeem-akhter.github.io/pgsm_exporter/stability/).
+
+| Metric | Type | Stability | Labels | Meaning |
+|---|---|---|---|---|
+| `pg_up` | gauge | stable | | 1 if the last scrape reached PostgreSQL |
+| `pg_stat_monitor_installed` | gauge | stable | | 1 if the extension exists in the connected database |
+| `pg_stat_monitor_info` | gauge | stable | `version` | Extension version; value is always 1 |
+| `pg_stat_monitor_bucket_duration_seconds` | gauge | stable | | Length of one bucket (`pgsm_bucket_time`) |
+| `pg_stat_monitor_max_buckets` | gauge | stable | | Buckets kept (`pgsm_max_buckets`) |
+| `pg_stat_monitor_query_calls_total` | counter | stable | `datname`, `username`, `queryid` | Executions |
+| `pg_stat_monitor_query_exec_time_seconds_total` | counter | stable | `datname`, `username`, `queryid` | Execution time |
+| `pg_stat_monitor_query_rows_total` | counter | stable | `datname`, `username`, `queryid` | Rows returned or affected |
+| `pg_stat_monitor_query_shared_blks_hit_total` | counter | stable | `datname`, `username`, `queryid` | Shared buffer hits |
+| `pg_stat_monitor_query_shared_blks_read_total` | counter | stable | `datname`, `username`, `queryid` | Shared blocks read from disk or OS cache |
+| `pg_stat_monitor_query_latency_seconds` | histogram | stable | `datname`, `username`, `queryid` | Execution time per call, from pg_stat_monitor's histogram (top `--pgsm.histogram-top-n` queries) |
+| `pg_stat_monitor_query_errors_total` | counter | stable | `datname`, `username`, `queryid`, `sqlcode` | Executions that failed with ERROR or worse (top `--pgsm.errors-top-n`) |
+| `pg_stat_monitor_errors_total` | counter | stable | `sqlcode` | Failed executions of all queries, by SQLSTATE |
+| `pg_stat_monitor_query_plan_changes_total` | counter | beta | `datname`, `username`, `queryid` | Times the query's most-used plan changed from one bucket to the next (see [Plan changes](#plan-changes)) |
+| `pg_stat_monitor_query_plans` | gauge | beta | `datname`, `username`, `queryid` | Distinct plans seen for the query, ignoring constants |
+| `pg_stat_monitor_query_plan_capture_enabled` | gauge | beta | | 1 if `pgsm_enable_query_plan` is on; the plan metrics need it |
+| `pg_stat_monitor_workload_calls_total` | counter | beta | `datname` + `--pgsm.group-by` fields | Executions of all queries, by application name and/or sqlcommenter keys |
+| `pg_stat_monitor_workload_exec_time_seconds_total` | counter | beta | same | Execution time of all queries, by group |
+| `pg_stat_monitor_workload_rows_total` | counter | beta | same | Rows returned or affected, by group |
+| `pg_stat_monitor_tracked_workload_groups` | gauge | beta | | Workload groups with their own series (at most `--pgsm.group-by-limit`) |
+| `pg_stat_monitor_comments_capture_enabled` | gauge | beta | | 1 if `pgsm_extract_comments` is on; `comment.<key>` grouping needs it |
+| `pg_stat_monitor_tracked_query_errors` | gauge | stable | | (query, SQLSTATE) pairs held in memory, before the top-N cut |
+| `pg_stat_monitor_tracked_queries` | gauge | stable | | Queries held in memory, before the top-N cut |
+| `pg_stat_monitor_last_bucket_timestamp_seconds` | gauge | stable | | Start time of the newest bucket counted |
+| `pgsm_exporter_last_scrape_duration_seconds` | gauge | stable | | Duration of the last scrape |
+| `pgsm_exporter_scrape_errors_total` | counter | stable | `stage` | Scrape errors by stage: `ping`, `version`, `settings`, `buckets` |
+| `pgsm_exporter_missed_buckets_total` | counter | stable | | Buckets overwritten before the exporter read them (see [Data loss](#data-loss)) |
+| `pgsm_exporter_module_enabled` | gauge | beta | `module` | 1 if the module is switched on with `--collector.<module>` |
+| `pgsm_exporter_module_available` | gauge | beta | `module` | 1 if an enabled module can run against the database (extension present, settings right); the log says why not |
+| `pgsm_exporter_module_scrape_duration_seconds` | gauge | beta | `module` | Duration of the module's last scrape |
+| `pgsm_exporter_module_scrape_errors_total` | counter | beta | `module` | Failed module scrapes |
+| `pgsm_exporter_build_info` | gauge | stable | `version`, `revision`, `branch`, `goversion`, `goos`, `goarch`, `tags` | Build information; value is always 1 |
 
 Per-query counters start when the exporter first sees a query. Useful queries:
 
@@ -450,6 +455,23 @@ Query text and plans can contain literal values from the application
 protected by the same TLS and basic auth as `/metrics`
 (`--web.config.file`). Turn it off with `--web.query-api=false`.
 
+### What got slower, and why
+
+`/api/v1/compare` compares every tracked query between the last hour and
+the same hour a day earlier (or any window and offset), ranks the ones
+that got slower by the extra database time it cost, and names the likely
+cause: a plan change (with both plans and when it switched), more rows
+per call, more reads from disk, or more calls. With
+`--pgsm.compare-by=application_name` or `comment.release` it compares two
+releases instead.
+
+```bash
+curl -s localhost:9188/api/v1/compare
+curl -s 'localhost:9188/api/v1/compare?before=v41&after=v42'
+```
+
+Details, thresholds and memory use: [What got slower, and why](https://naeem-akhter.github.io/pgsm_exporter/compare/).
+
 ### Advisors and snapshot report
 
 `/api/v1/report` sums up the workload and runs rule-based advisors over
@@ -469,7 +491,7 @@ Thresholds and details: [Advisors and snapshot report](https://naeem-akhter.gith
 With `--web.mcp`, the exporter also serves the same data over the
 [Model Context Protocol](https://modelcontextprotocol.io) on `/mcp`, so
 an assistant such as Claude, Copilot or Cursor can answer "what got slow
-in the last hour, and why?" from your database's own statistics. Four
+in the last hour, and why?" from your database's own statistics. Five
 read-only tools:
 
 | Tool | Answers |
@@ -478,6 +500,7 @@ read-only tools:
 | `plan_changes` | Which queries changed execution plan, most changes first |
 | `get_query` | SQL text, plan, relations, users and applications behind a `queryid` |
 | `snapshot_report` | The [snapshot report](#advisors-and-snapshot-report) with advisor findings |
+| `compare_windows` | [What got slower](#what-got-slower-and-why) than a day ago or than the previous release, and the likely cause |
 
 ```bash
 claude mcp add --transport http pgsm http://localhost:9188/mcp

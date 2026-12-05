@@ -39,9 +39,11 @@ func (s PGSource) PGSMVersion(ctx context.Context) (string, error) {
 	return version, err
 }
 
-// completedBucketsSQL sums each (datname, username, queryid) over the
-// completed buckets that started after $1. sum() of bigint returns
-// numeric, hence the casts.
+// completedBucketsSQL sums each (datname, username, queryid) per
+// completed bucket that started after $1, over the rows pg_stat_monitor
+// keeps per client, application and plan. One row per bucket, rather than
+// one per query, lets the Collector place each bucket in its comparison
+// windows. sum() of bigint returns numeric, hence the casts.
 //
 // resp_calls is a text[] of per-range counts, so it is summed element by
 // element in a second step (resp). The CTE is used twice, so PostgreSQL
@@ -57,16 +59,16 @@ WITH b AS (
       AND bucket_start_time > $1
 ),
 resp AS (
-    SELECT datname, username, queryid, array_agg(n ORDER BY i) AS resp
+    SELECT datname, username, queryid, bucket_start_time, array_agg(n ORDER BY i) AS resp
     FROM (
-        SELECT datname, username, queryid, r.i, sum(r.n::bigint)::bigint AS n
+        SELECT datname, username, queryid, bucket_start_time, r.i, sum(r.n::bigint)::bigint AS n
         FROM b, unnest(b.resp_calls) WITH ORDINALITY AS r(n, i)
-        GROUP BY datname, username, queryid, r.i
+        GROUP BY datname, username, queryid, bucket_start_time, r.i
     ) per_range
-    GROUP BY datname, username, queryid
+    GROUP BY datname, username, queryid, bucket_start_time
 )
 SELECT b.datname, b.username, b.queryid,
-       max(b.bucket_start_time),
+       b.bucket_start_time,
        sum(b.calls)::bigint,
        sum(b.total_exec_time)::float8,
        sum(b.rows)::bigint,
@@ -74,8 +76,9 @@ SELECT b.datname, b.username, b.queryid,
        sum(b.shared_blks_read)::bigint,
        coalesce(resp.resp, '{}')
 FROM b
-LEFT JOIN resp USING (datname, username, queryid)
-GROUP BY b.datname, b.username, b.queryid, resp.resp`
+LEFT JOIN resp USING (datname, username, queryid, bucket_start_time)
+GROUP BY b.datname, b.username, b.queryid, b.bucket_start_time, resp.resp
+ORDER BY b.bucket_start_time`
 
 // CompletedBuckets runs completedBucketsSQL; see Source for the contract.
 func (s PGSource) CompletedBuckets(ctx context.Context, after time.Time) ([]QueryStat, error) {
@@ -276,6 +279,86 @@ func (s PGSource) CompletedWorkload(ctx context.Context, after, upTo time.Time) 
 			return nil, err
 		}
 		stats = append(stats, w)
+	}
+	return stats, rows.Err()
+}
+
+// completedGroupsSQL sums each query per value of the comparison key,
+// over the completed buckets in ($1, $2]. $3 is empty to split by
+// application_name, or a regular expression whose first group extracts an
+// sqlcommenter value from the comments column. pg_stat_monitor keeps one
+// row per application name, but not per comment: a row's comments are
+// those of its first execution in the bucket, so a comment key is exact
+// only once a release has fully rolled out.
+const completedGroupsSQL = `
+WITH b AS (
+    SELECT coalesce(datname, '') AS datname,
+           coalesce(username, '') AS username,
+           queryid, bucket_start_time,
+           CASE WHEN $3::text = '' THEN coalesce(application_name, '')
+                ELSE coalesce(substring(comments FROM $3::text), '') END AS value,
+           calls, total_exec_time, rows, shared_blks_hit, shared_blks_read, resp_calls
+    FROM pg_stat_monitor
+    WHERE bucket_done
+      AND bucket_start_time > $1
+      AND bucket_start_time <= $2
+),
+v AS (
+    SELECT * FROM b WHERE value <> ''
+),
+resp AS (
+    SELECT datname, username, queryid, value, array_agg(n ORDER BY i) AS resp
+    FROM (
+        SELECT datname, username, queryid, value, r.i, sum(r.n::bigint)::bigint AS n
+        FROM v, unnest(v.resp_calls) WITH ORDINALITY AS r(n, i)
+        GROUP BY datname, username, queryid, value, r.i
+    ) per_range
+    GROUP BY datname, username, queryid, value
+)
+SELECT v.datname, v.username, v.queryid, v.value,
+       min(v.bucket_start_time),
+       max(v.bucket_start_time),
+       sum(v.calls)::bigint,
+       sum(v.total_exec_time)::float8,
+       sum(v.rows)::bigint,
+       sum(v.shared_blks_hit)::bigint,
+       sum(v.shared_blks_read)::bigint,
+       coalesce(resp.resp, '{}')
+FROM v
+LEFT JOIN resp USING (datname, username, queryid, value)
+GROUP BY v.datname, v.username, v.queryid, v.value, resp.resp`
+
+// commentValuePattern returns the PostgreSQL regular expression that
+// extracts key's value from sqlcommenter comments such as
+// /*release='v42',route='%2Forders'*/. key is a validated label name, so
+// it needs no escaping.
+func commentValuePattern(key string) string {
+	return `(?:^|[^A-Za-z0-9_.-])` + key + `\s*=\s*'((?:[^'\\]|\\.)*)'`
+}
+
+// CompletedQueryGroups runs completedGroupsSQL; see GroupSource.
+func (s PGSource) CompletedQueryGroups(ctx context.Context, after, upTo time.Time, by GroupField) ([]GroupedQueryStat, error) {
+	pattern := ""
+	if by.CommentKey != "" {
+		pattern = commentValuePattern(by.CommentKey)
+	}
+	rows, err := s.Pool.Query(ctx, completedGroupsSQL, after, upTo, pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stats []GroupedQueryStat
+	for rows.Next() {
+		var g GroupedQueryStat
+		if err := rows.Scan(&g.Datname, &g.Username, &g.QueryID, &g.Value, &g.FirstBucket, &g.LastBucket,
+			&g.Calls, &g.ExecTimeMillis, &g.Rows, &g.SharedBlksHit, &g.SharedBlksRead, &g.Resp); err != nil {
+			return nil, err
+		}
+		if by.CommentKey != "" {
+			g.Value = decodeCommentValue(g.Value)
+		}
+		stats = append(stats, g)
 	}
 	return stats, rows.Err()
 }

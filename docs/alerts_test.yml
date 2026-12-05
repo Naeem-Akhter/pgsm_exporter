@@ -128,3 +128,44 @@ tests:
               runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgconnectionsnearmax
               summary: 95% of max_connections in use on db1
 
+
+  # Two queries' p99 jumps from under 1 ms to about 99 ms a day after the
+  # baseline. Only q1 alerts: q2 takes a tiny share of execution time.
+  - interval: 1m
+    input_series:
+      - series: pg_stat_monitor_query_calls_total{instance="db1",datname="app",username="u",queryid="1"}
+        values: 0+60x1500
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="1",le="0.001"}
+        values: 0+60x1440 86400+0x60
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="1",le="0.1"}
+        values: 0+60x1500
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="1",le="+Inf"}
+        values: 0+60x1500
+      - series: pg_stat_monitor_query_exec_time_seconds_total{instance="db1",datname="app",username="u",queryid="1"}
+        values: 0+3x1500
+      - series: pg_stat_monitor_query_calls_total{instance="db1",datname="app",username="u",queryid="2"}
+        values: 0+60x1500
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="2",le="0.001"}
+        values: 0+60x1440 86400+0x60
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="2",le="0.1"}
+        values: 0+60x1500
+      - series: pg_stat_monitor_query_latency_seconds_bucket{instance="db1",datname="app",username="u",queryid="2",le="+Inf"}
+        values: 0+60x1500
+      - series: pg_stat_monitor_query_exec_time_seconds_total{instance="db1",datname="app",username="u",queryid="2"}
+        values: 0+0.006x1500
+      - series: pg_stat_monitor_query_exec_time_seconds_total{instance="db1",datname="app",username="u",queryid="3"}
+        values: 0+60x1500
+    alert_rule_test:
+      - eval_time: 1430m
+        alertname: PgStatMonitorQueryLatencyRegression
+        exp_alerts: []
+      - eval_time: 1475m
+        alertname: PgStatMonitorQueryLatencyRegression
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: db1, datname: app, username: u, queryid: "1"}
+            exp_annotations:
+              runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorquerylatencyregression
+              summary: p99 latency of query 1 in app is 3x higher than a day ago
+              description: >-
+                Now 99.01ms. The exporter names the likely cause (plan, rows, cache, load)
+                at /api/v1/compare, and shows the SQL at /api/v1/queries/1.

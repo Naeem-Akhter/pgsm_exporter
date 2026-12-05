@@ -50,6 +50,12 @@ spec:
             {{- with .Values.config.groupBy }}
             - --pgsm.group-by={{ . }}
             {{- end }}
+            {{- with .Values.config.compareRetention }}
+            - --pgsm.compare-retention={{ . }}
+            {{- end }}
+            {{- with .Values.config.compareBy }}
+            - --pgsm.compare-by={{ . }}
+            {{- end }}
             {{- if .Values.modules.activity }}
             - --collector.activity
             {{- end }}
