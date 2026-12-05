@@ -1,0 +1,71 @@
+# Unit tests for the demo SLO's rules (generated from mixin/demo-slo.libsonnet):
+#   promtool test rules docs/slo/demo-rules_test.yml
+rule_files: [demo-rules.yml]
+evaluation_interval: 1m
+
+tests:
+  # /checkout runs 60 statements a minute, all within 252 ms for the
+  # first hour, then 1 in 5 slower: 20 times the 1% budget.
+  - interval: 1m
+    input_series:
+      - series: pg_stat_monitor_workload_latency_seconds_count{instance="db1",datname="app",route="/checkout"}
+        values: 0+60x180
+      - series: pg_stat_monitor_workload_latency_seconds_bucket{instance="db1",datname="app",route="/checkout",le="0.252174"}
+        values: 0+60x60 3648+48x119
+    promql_expr_test:
+      - expr: pgsm:slo_objective:ratio
+        eval_time: 1m
+        exp_samples:
+          - labels: pgsm:slo_objective:ratio{slo="checkout-latency"}
+            value: 0.99
+      - expr: pgsm:slo_errors:ratio_rate5m
+        eval_time: 30m
+        exp_samples:
+          - labels: pgsm:slo_errors:ratio_rate5m{slo="checkout-latency"}
+            value: 0
+      - expr: round(pgsm:slo_errors:ratio_rate1h, 0.001)
+        eval_time: 120m
+        exp_samples:
+          - labels: '{slo="checkout-latency"}'
+            value: 0.2
+    alert_rule_test:
+      # Ten bad minutes are 3% of the last hour: under the 14.4x (14.4%)
+      # and 6x (6% over 6h) burn rates.
+      - eval_time: 70m
+        alertname: PgStatMonitorLatencySLOFastBurn
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PgStatMonitorLatencySLOFastBurn
+        exp_alerts:
+          - exp_labels: {severity: critical, slo: checkout-latency, team: orders}
+            exp_annotations:
+              runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorlatencyslofastburn
+              summary: Latency SLO checkout-latency is burning its error budget fast
+              description: >-
+                Objective: 99% of statements under 252.174 ms over 28d. 20% of
+                statements are slower than that; at this rate the whole budget is
+                gone in under 5 days.
+      - eval_time: 120m
+        alertname: PgStatMonitorLatencySLONoTraffic
+        exp_alerts: []
+
+  # The selector matches nothing: the route was renamed, so the SLO
+  # cannot fire and says so after an hour.
+  - interval: 1m
+    input_series:
+      - series: pg_stat_monitor_workload_latency_seconds_count{instance="db1",datname="app",route="/checkout/v2"}
+        values: 0+60x90
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PgStatMonitorLatencySLONoTraffic
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: PgStatMonitorLatencySLONoTraffic
+        exp_alerts:
+          - exp_labels: {severity: info, slo: checkout-latency, team: orders, route: /checkout}
+            exp_annotations:
+              runbook_url: https://naeem-akhter.github.io/pgsm_exporter/runbooks/#pgstatmonitorlatencyslonotraffic
+              summary: Latency SLO checkout-latency has seen no statements for an hour
+              description: >-
+                Its selector pg_stat_monitor_workload_latency_seconds_count{route="/checkout"}
+                matches no traffic, so its burn-rate alerts cannot fire.

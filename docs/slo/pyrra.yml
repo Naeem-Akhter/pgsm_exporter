@@ -1,0 +1,20 @@
+# Generated from mixin/ by `make -C mixin`; do not edit.
+---
+apiVersion: "pyrra.dev/v1alpha1"
+kind: "ServiceLevelObjective"
+metadata:
+  labels:
+    team: "orders"
+  name: "checkout-latency"
+spec:
+  description: "99% of /checkout statements finish within 252 ms"
+  indicator:
+    latency:
+      success:
+        metric: "pg_stat_monitor_workload_latency_seconds_bucket{route=\"/checkout\", le=\"0.252174\"}"
+      total:
+        metric: "pg_stat_monitor_workload_latency_seconds_count{route=\"/checkout\"}"
+  target: "99"
+  window: "28d"
+...
+

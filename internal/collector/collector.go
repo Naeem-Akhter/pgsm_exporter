@@ -104,6 +104,7 @@ type Collector struct {
 	wlExecTime *prometheus.Desc
 	wlRows     *prometheus.Desc
 	wlTracked  *prometheus.Desc
+	wlLatency  *prometheus.Desc
 	planChange *prometheus.Desc
 	plans      *prometheus.Desc
 }
@@ -195,6 +196,7 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 		wlExecTime: desc("pg_stat_monitor_workload_exec_time_seconds_total", "Execution time of all queries"+wlNote, wlLabels),
 		wlRows:     desc("pg_stat_monitor_workload_rows_total", "Rows returned or affected by all queries"+wlNote, wlLabels),
 		wlTracked:  desc("pg_stat_monitor_tracked_workload_groups", "Workload groups with a series of their own (at most --pgsm.group-by-limit).", nil),
+		wlLatency:  desc("pg_stat_monitor_workload_latency_seconds", "Execution time per call of all queries, as pg_stat_monitor's histogram,"+wlNote, wlLabels),
 		planChange: desc("pg_stat_monitor_query_plan_changes_total", "Times the plan a query used most in a bucket differed from the bucket before"+sinceStart, queryLabels),
 		plans:      desc("pg_stat_monitor_query_plans", "Distinct plans seen for the query, ignoring constants (at most 64)"+sinceStart, queryLabels),
 		latency:    desc("pg_stat_monitor_query_latency_seconds", "Execution time per call, as pg_stat_monitor's histogram"+sinceStart, queryLabels),
@@ -214,7 +216,7 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 	c.scrapeErrors.Describe(ch)
 	c.missed.Describe(ch)
 	if c.workload != nil {
-		for _, d := range []*prometheus.Desc{c.wlCalls, c.wlExecTime, c.wlRows, c.wlTracked} {
+		for _, d := range []*prometheus.Desc{c.wlCalls, c.wlExecTime, c.wlRows, c.wlTracked, c.wlLatency} {
 			ch <- d
 		}
 	}
@@ -419,6 +421,7 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 			ch <- prometheus.MustNewConstMetric(c.wlCalls, prometheus.CounterValue, float64(w.stat.Calls), w.labels...)
 			ch <- prometheus.MustNewConstMetric(c.wlExecTime, prometheus.CounterValue, w.stat.ExecTimeMillis/1000, w.labels...)
 			ch <- prometheus.MustNewConstMetric(c.wlRows, prometheus.CounterValue, float64(w.stat.Rows), w.labels...)
+			c.exportHistogram(ch, c.wlLatency, w.stat.Resp, w.stat.ExecTimeMillis, w.labels)
 		}
 	}
 
@@ -440,28 +443,28 @@ func (c *Collector) export(ch chan<- prometheus.Metric) {
 			ch <- prometheus.MustNewConstMetric(c.plans, prometheus.GaugeValue, float64(len(p.shapes)), lv...)
 		}
 		if i < c.cfg.HistogramTopN {
-			c.exportLatency(ch, q, lv)
+			c.exportHistogram(ch, c.latency, q.Resp, q.ExecTimeMillis, lv)
 		}
 	}
 }
 
-// exportLatency sends q's latency histogram. pg_stat_monitor counts calls
+// exportHistogram sends a latency histogram. pg_stat_monitor counts calls
 // per range; Prometheus buckets are cumulative ("le": at most this long).
 // The sum is the total execution time, so the histogram's _sum/_count is
 // the mean, as with the exec time and calls counters.
-func (c *Collector) exportLatency(ch chan<- prometheus.Metric, q QueryStat, lv []string) {
-	if len(q.Resp) == 0 || len(q.Resp) != len(c.bounds) {
+func (c *Collector) exportHistogram(ch chan<- prometheus.Metric, d *prometheus.Desc, resp []int64, execMillis float64, lv []string) {
+	if len(resp) == 0 || len(resp) != len(c.bounds) {
 		return // not seen yet, or counted under other histogram settings
 	}
 	buckets := make(map[float64]uint64, len(c.bounds))
 	var cum uint64
-	for i, n := range q.Resp {
+	for i, n := range resp {
 		cum += uint64(n)
 		if !math.IsInf(c.bounds[i], 1) { // +Inf is implied by the count
 			buckets[c.bounds[i]] = cum
 		}
 	}
-	ch <- prometheus.MustNewConstHistogram(c.latency, cum, q.ExecTimeMillis/1000, buckets, lv...)
+	ch <- prometheus.MustNewConstHistogram(d, cum, execMillis/1000, buckets, lv...)
 }
 
 // boolValue turns a setting into a 0/1 gauge value.

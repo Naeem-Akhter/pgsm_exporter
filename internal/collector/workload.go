@@ -20,6 +20,8 @@ type WorkloadStat struct {
 	Calls           int64
 	ExecTimeMillis  float64
 	Rows            int64
+	// Resp counts executions per latency range, as QueryStat.Resp.
+	Resp []int64
 }
 
 // GroupField is one dimension of the workload metrics: the application
@@ -160,6 +162,7 @@ func (w *workloadTotals) add(stats []WorkloadStat) {
 		cur.Calls += s.Calls
 		cur.ExecTimeMillis += s.ExecTimeMillis
 		cur.Rows += s.Rows
+		cur.Resp = addCounts(cur.Resp, s.Resp)
 		if s.LastBucket.After(cur.LastBucket) {
 			cur.LastBucket = s.LastBucket
 		}

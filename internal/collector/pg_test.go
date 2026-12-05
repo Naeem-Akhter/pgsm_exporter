@@ -3,6 +3,7 @@ package collector
 import (
 	"math"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -17,6 +18,19 @@ func TestParseHistogramRanges(t *testing.T) {
 	want := []float64{0.001, 0.002778, 0.101, math.Inf(1)}
 	if !slices.Equal(got, want) {
 		t.Errorf("bounds = %v, want %v", got, want)
+	}
+
+	// The le label is the shortest decimal for the bound, so SLO rules
+	// can match it exactly; dividing 2.445 by 1000 would give
+	// 0.0024449999999999997.
+	got, err = parseHistogramRanges([]string{"{{0.000 - 2.445}", " (2.445 - 48.861}", " (48.861 - ...}}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, le := range []string{"0.002445", "0.048861"} {
+		if s := strconv.FormatFloat(got[i], 'g', -1, 64); s != le {
+			t.Errorf("bound %d formats as %s, want %s", i, s, le)
+		}
 	}
 
 	for _, bad := range [][]string{

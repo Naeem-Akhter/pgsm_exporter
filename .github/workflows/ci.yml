@@ -159,9 +159,11 @@ jobs:
       - name: promtool
         run: |
           docker run --rm -v "$PWD/docs":/d -w /d --entrypoint promtool \
-            prom/prometheus:v3.16.0 check rules alerts.yml rules.yml
+            prom/prometheus:v3.16.0 check rules alerts.yml rules.yml slo/demo-rules.yml
           docker run --rm -v "$PWD/docs":/d -w /d --entrypoint promtool \
             prom/prometheus:v3.16.0 test rules alerts_test.yml
+          docker run --rm -v "$PWD/docs":/d -w /d/slo --entrypoint promtool \
+            prom/prometheus:v3.16.0 test rules demo-rules_test.yml
 
   docker:
     runs-on: ubuntu-latest

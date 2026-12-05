@@ -220,20 +220,27 @@ func (t *totals) markExported(qs []QueryStat) {
 	}
 }
 
-// addResp adds a latency histogram to q's, range by range. If the number
-// of ranges changed (pg_stat_monitor's histogram settings changed with a
-// restart), the old counts no longer line up, so they start over; for
-// Prometheus that is an ordinary counter reset.
+// addResp adds a latency histogram to q's, range by range.
 func addResp(q *QueryStat, resp []int64) {
+	q.Resp = addCounts(q.Resp, resp)
+}
+
+// addCounts adds a latency histogram to sum, range by range, and returns
+// the result. If the number of ranges changed (pg_stat_monitor's
+// histogram settings changed with a restart), the old counts no longer
+// line up, so they start over; for Prometheus that is an ordinary counter
+// reset.
+func addCounts(sum, resp []int64) []int64 {
 	if len(resp) == 0 {
-		return
+		return sum
 	}
-	if len(q.Resp) != len(resp) {
-		q.Resp = make([]int64, len(resp))
+	if len(sum) != len(resp) {
+		sum = make([]int64, len(resp))
 	}
 	for i, n := range resp {
-		q.Resp[i] += n
+		sum[i] += n
 	}
+	return sum
 }
 
 // newTotalsHalfLife returns totals that rank by decayed execution time.

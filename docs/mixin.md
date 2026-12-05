@@ -48,6 +48,8 @@ alert.
 | `pgsm:query_latency_seconds:p50_5m`, `p95_5m`, `p99_5m` | Per-query latency percentiles |
 | `pgsm:errors:rate5m` | Failed statements per second, by SQLSTATE |
 | `pgsm:wait_sampling_active_sessions:rate5m` | Average active sessions by wait event type (wait_sampling module) |
+| `pgsm:slo_errors:ratio_rate5m` … `ratio_rate3d` | Per latency SLO (`slo` label): share of statements over the threshold; only with `_config.slos`, see [Latency SLOs](slo.md) |
+| `pgsm:slo_error_budget_remaining:ratio` | Per latency SLO: share of the error budget left over the SLO window |
 
 The percentile rules are the costly part of the dashboard; recording
 them keeps panels fast over long time ranges.
