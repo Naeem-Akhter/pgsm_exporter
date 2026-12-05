@@ -32,6 +32,7 @@ pg_stat_monitor must be preloaded and created in that database.
 | `dsn-secret` | | Juju secret ID with a `dsn` key; wins over the relation |
 | `top-n` | `50` | `--pgsm.top-n` |
 | `group-by` | | `--pgsm.group-by`, e.g. `application_name,comment.route` |
+| `compare-by` | | `--pgsm.compare-by`, e.g. `comment.release`: compare queries between releases (image 0.7.0+) |
 | `collectors` | | Optional modules: `activity`, `wait_sampling`, `pg_stat_statements`, `health` |
 | `query-api` | `true` | `--web.query-api` (query API and snapshot report) |
 | `mcp` | `false` | `--web.mcp` |

@@ -82,6 +82,15 @@ config:
       description: |
         Workload dimensions, e.g. "application_name,comment.route" for the
         sqlcommenter route key. Empty disables the workload metrics.
+    compare-by:
+      type: string
+      default: ""
+      description: |
+        Compare queries between releases: application_name, or
+        comment.<key> for an sqlcommenter key such as comment.release.
+        Serves /api/v1/compare?before=<a>&after=<b> and the compare_windows
+        MCP tool's release mode. Values stay in memory, never as labels.
+        Empty disables it. Needs exporter image 0.7.0 or later.
     collectors:
       type: string
       default: ""

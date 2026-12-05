@@ -8,6 +8,9 @@ of the public interface.
 ## Unreleased
 
 ### Added
+- Charm: `compare-by` option (`--pgsm.compare-by`), so a Juju
+  deployment can compare queries between releases. The charm blocks with
+  a message on a value the exporter would reject.
 - `/api/v1/compare?format=markdown` returns the comparison as a Markdown
   table, like `/api/v1/report` (#38).
 - `datname` and `username` filters on `/api/v1/compare` and the
