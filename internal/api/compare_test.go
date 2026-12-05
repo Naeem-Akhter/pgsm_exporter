@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,7 @@ func TestCompareErrors(t *testing.T) {
 		{"bad factor", &comparingTracker{}, "/api/v1/compare?factor=1", http.StatusBadRequest, "above 1"},
 		{"bad limit", &comparingTracker{}, "/api/v1/compare?limit=0", http.StatusBadRequest, "limit"},
 		{"before only", &comparingTracker{}, "/api/v1/compare?before=v1", http.StatusBadRequest, "both before and after"},
+		{"bad format", &comparingTracker{}, "/api/v1/compare?format=csv", http.StatusBadRequest, "json or markdown"},
 		{"values unset", &comparingTracker{err: collector.ErrCompareByUnset}, "/api/v1/compare/values", http.StatusNotFound, "--pgsm.compare-by"},
 	}
 	for _, tt := range tests {
@@ -133,9 +135,71 @@ func TestReportRegressions(t *testing.T) {
 		t.Errorf("findings = %+v", rep.Findings)
 	}
 
+	for _, th := range []struct {
+		minCalls int64
+		factor   float64
+	}{{101, 0}, {0, 101}} {
+		q := NewQueries(&fakeLookup{}, &comparingTracker{cmp: slowerQuery()}, time.Second, quiet)
+		q.SetRegressionThresholds(th.minCalls, th.factor)
+		for _, f := range q.Report(t.Context()).Findings {
+			if f.Advisor == "query.regression" {
+				t.Errorf("min calls %d, factor %v: findings = %+v", th.minCalls, th.factor, f)
+			}
+		}
+	}
+
 	nc := &comparingTracker{err: collector.NotCoveredError{}}
 	NewQueries(&fakeLookup{}, nc, time.Second, quiet).Report(t.Context())
 	if len(nc.offset) != 2 || nc.offset[0] != 24*time.Hour || nc.offset[1] != time.Hour {
 		t.Errorf("offsets tried = %v", nc.offset)
+	}
+}
+
+func TestCompareMarkdown(t *testing.T) {
+	h := New(NewQueries(&fakeLookup{}, &comparingTracker{cmp: slowerQuery()}, time.Second, quiet))
+	for _, f := range []string{"markdown", "md"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/compare?format="+f, nil))
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" ||
+			!strings.Contains(body, "## Queries in ") || !strings.Contains(body, "| regressed | 42 | app |") {
+			t.Errorf("format=%s: %d %q\n%s", f, rec.Code, rec.Header().Get("Content-Type"), body)
+		}
+	}
+}
+
+func TestCompareFilter(t *testing.T) {
+	cmp := slowerQuery()
+	other := cmp.Rows[0]
+	other.QueryID, other.Datname, other.Username = 43, "billing", "alice"
+	cmp.Rows = append(cmp.Rows, other)
+	h := New(NewQueries(&fakeLookup{}, &comparingTracker{cmp: cmp}, time.Second, quiet))
+	tests := []struct{ query, want string }{
+		{"", "42 43"},
+		{"datname=app", "42"},
+		{"username=alice", "43"},
+		{"datname=app&username=alice", ""},
+		{"datname=nosuch", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			code, body := get(t, h, "/api/v1/compare?"+tt.query)
+			var res struct {
+				Counts  struct{ Regressed int }
+				Queries []struct {
+					QueryID string `json:"queryid"`
+				}
+			}
+			if err := json.Unmarshal([]byte(body), &res); code != http.StatusOK || err != nil {
+				t.Fatalf("%d %s", code, body)
+			}
+			var ids []string
+			for _, q := range res.Queries {
+				ids = append(ids, q.QueryID)
+			}
+			if got := strings.Join(ids, " "); got != tt.want || res.Counts.Regressed != len(ids) {
+				t.Errorf("queries %q, regressed %d; want %q", got, res.Counts.Regressed, tt.want)
+			}
+		})
 	}
 }

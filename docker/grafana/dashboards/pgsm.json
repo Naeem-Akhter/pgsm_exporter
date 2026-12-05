@@ -1,5 +1,15 @@
 {
    "editable": true,
+   "links": [
+      {
+         "icon": "info",
+         "targetBlank": true,
+         "title": "What got slower than a day ago, and why",
+         "tooltip": "The exporter's query comparison: the last hour against the same hour a day earlier, with the likely cause",
+         "type": "link",
+         "url": "${exporter_url}/api/v1/compare?format=markdown"
+      }
+   ],
    "panels": [
       {
          "datasource": {
@@ -526,6 +536,11 @@
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
                      "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  },
+                  {
+                     "targetBlank": true,
+                     "title": "What got slower in ${__field.labels.datname} than a day ago, and why",
+                     "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}"
                   }
                ],
                "unit": "s"
@@ -641,6 +656,11 @@
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
                      "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                  },
+                  {
+                     "targetBlank": true,
+                     "title": "What got slower in ${__field.labels.datname} than a day ago, and why",
+                     "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}"
                   }
                ],
                "unit": "s"
@@ -1089,7 +1109,7 @@
                "text": "http://localhost:9188",
                "value": "http://localhost:9188"
             },
-            "description": "Where your browser reaches pgsm_exporter, for the Show SQL links.",
+            "description": "Where your browser reaches pgsm_exporter, for the Show SQL and comparison links.",
             "label": "Exporter URL",
             "name": "exporter_url",
             "query": "http://localhost:9188",

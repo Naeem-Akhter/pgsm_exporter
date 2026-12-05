@@ -179,6 +179,8 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.compare-retention` | | `25h` | Keep per-query sums per 5-minute slot this long, for [comparing windows](https://naeem-akhter.github.io/pgsm_exporter/compare/); `0` disables |
 | `--pgsm.compare-by` | `PGSM_EXPORTER_COMPARE_BY` | (none) | Also [compare releases](https://naeem-akhter.github.io/pgsm_exporter/compare/#two-ways-to-compare): `application_name` or `comment.<key>` |
 | `--pgsm.compare-values` | | `5` | Releases (`--pgsm.compare-by` values) kept in memory |
+| `--advisor.regression-min-calls` | | `100` | Calls a query needs in each window before the snapshot report judges it regressed |
+| `--advisor.regression-factor` | | `2` | Latency change, above 1, that the snapshot report counts as a regression |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--collector.health.tables-top-n` | | `10` | Tables the health module exports dead tuples for, most first |
