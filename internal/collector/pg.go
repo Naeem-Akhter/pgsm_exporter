@@ -160,14 +160,17 @@ func parseHistogramRanges(ranges []string) ([]float64, error) {
 			bounds[i] = math.Inf(1)
 			continue
 		}
-		ms, err := strconv.ParseFloat(m[1], 64)
+		// Parse the milliseconds as seconds directly ("2.445e-3"), not
+		// as ms/1000: the division rounds twice and gives le labels such
+		// as 0.0024449999999999997, which no SLO rule could match.
+		sec, err := strconv.ParseFloat(m[1]+"e-3", 64)
 		if err != nil {
 			return nil, fmt.Errorf("histogram range %q: %w", r, err)
 		}
-		if i > 0 && ms/1000 <= bounds[i-1] {
+		if i > 0 && sec <= bounds[i-1] {
 			return nil, fmt.Errorf("histogram ranges are not increasing at %q", r)
 		}
-		bounds[i] = ms / 1000
+		bounds[i] = sec
 	}
 	return bounds, nil
 }
@@ -249,19 +252,36 @@ func (s PGSource) CompletedPlans(ctx context.Context, after, upTo time.Time) ([]
 
 // completedWorkloadSQL sums load per database, application name and SQL
 // comments. comments is NULL or empty unless pgsm_extract_comments is on.
+// resp_calls is summed range by range, as in completedBucketsSQL.
 const completedWorkloadSQL = `
-SELECT coalesce(datname, ''),
-       coalesce(application_name, ''),
-       coalesce(comments, ''),
-       max(bucket_start_time),
-       sum(calls)::bigint,
-       sum(total_exec_time)::float8,
-       sum(rows)::bigint
-FROM pg_stat_monitor
-WHERE bucket_done
-  AND bucket_start_time > $1
-  AND bucket_start_time <= $2
-GROUP BY 1, 2, 3`
+WITH b AS (
+    SELECT coalesce(datname, '') AS datname,
+           coalesce(application_name, '') AS application_name,
+           coalesce(comments, '') AS comments,
+           bucket_start_time, calls, total_exec_time, rows, resp_calls
+    FROM pg_stat_monitor
+    WHERE bucket_done
+      AND bucket_start_time > $1
+      AND bucket_start_time <= $2
+),
+resp AS (
+    SELECT datname, application_name, comments, array_agg(n ORDER BY i) AS resp
+    FROM (
+        SELECT datname, application_name, comments, r.i, sum(r.n::bigint)::bigint AS n
+        FROM b, unnest(b.resp_calls) WITH ORDINALITY AS r(n, i)
+        GROUP BY datname, application_name, comments, r.i
+    ) per_range
+    GROUP BY datname, application_name, comments
+)
+SELECT b.datname, b.application_name, b.comments,
+       max(b.bucket_start_time),
+       sum(b.calls)::bigint,
+       sum(b.total_exec_time)::float8,
+       sum(b.rows)::bigint,
+       coalesce(resp.resp, '{}')
+FROM b
+LEFT JOIN resp USING (datname, application_name, comments)
+GROUP BY b.datname, b.application_name, b.comments, resp.resp`
 
 // CompletedWorkload runs completedWorkloadSQL; see Source for the contract.
 func (s PGSource) CompletedWorkload(ctx context.Context, after, upTo time.Time) ([]WorkloadStat, error) {
@@ -275,7 +295,7 @@ func (s PGSource) CompletedWorkload(ctx context.Context, after, upTo time.Time) 
 	for rows.Next() {
 		var w WorkloadStat
 		if err := rows.Scan(&w.Datname, &w.ApplicationName, &w.Comments, &w.LastBucket,
-			&w.Calls, &w.ExecTimeMillis, &w.Rows); err != nil {
+			&w.Calls, &w.ExecTimeMillis, &w.Rows, &w.Resp); err != nil {
 			return nil, err
 		}
 		stats = append(stats, w)
