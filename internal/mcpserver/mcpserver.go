@@ -144,6 +144,8 @@ type CompareInput struct {
 	Offset   string  `json:"offset,omitempty" jsonschema:"how far back the baseline window is, a multiple of 5m such as 24h (default 24h) or 1h"`
 	Before   string  `json:"before,omitempty" jsonschema:"earlier value of the compare-by key, e.g. the previous release; needs after"`
 	After    string  `json:"after,omitempty" jsonschema:"later value of the compare-by key, e.g. the current release; needs before"`
+	Datname  string  `json:"datname,omitempty" jsonschema:"only queries in this database"`
+	Username string  `json:"username,omitempty" jsonschema:"only queries run by this user"`
 	MinCalls int64   `json:"min_calls,omitempty" jsonschema:"calls a query needs in each window to be judged (default 100)"`
 	Factor   float64 `json:"factor,omitempty" jsonschema:"latency change that counts as regressed or improved (default 2)"`
 	Limit    int     `json:"limit,omitempty" jsonschema:"queries to return, 1 to 100 (default 20)"`
@@ -160,6 +162,8 @@ func (in CompareInput) params() (api.CompareParams, error) {
 	set("offset", in.Offset)
 	set("before", in.Before)
 	set("after", in.After)
+	set("datname", in.Datname)
+	set("username", in.Username)
 	if in.MinCalls != 0 {
 		v.Set("min_calls", strconv.FormatInt(in.MinCalls, 10))
 	}

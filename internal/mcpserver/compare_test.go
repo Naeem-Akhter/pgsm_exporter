@@ -69,6 +69,9 @@ func TestCompareWindowsTool(t *testing.T) {
 	if got := call(t, cs, "compare_windows", map[string]any{"before": "v1", "after": "v2"}); got != "error: "+collector.ErrCompareByUnset.Error() {
 		t.Errorf("release comparison without --pgsm.compare-by: %s", got)
 	}
+	if got := call(t, cs, "compare_windows", map[string]any{"datname": "billing"}); !strings.Contains(got, `"queries":[]`) {
+		t.Errorf("filtered to another database: %s", got)
+	}
 	if got := call(t, cs, "compare_windows", map[string]any{"window": "7m"}); !strings.Contains(got, "multiple of 5m0s") {
 		t.Errorf("bad window: %s", got)
 	}

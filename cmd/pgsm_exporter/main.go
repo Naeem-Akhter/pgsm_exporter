@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"os/signal"
@@ -69,6 +70,10 @@ func main() {
 		"Also compare queries between values of this key, such as releases: application_name or comment.<key> for an sqlcommenter key, e.g. comment.release (env PGSM_EXPORTER_COMPARE_BY; empty disables). Values are kept in memory, never as labels")
 	compareValues := flag.Int("pgsm.compare-values", 5,
 		"Keep per-query totals for this many of the most recent --pgsm.compare-by values")
+	regressionMinCalls := flag.Int64("advisor.regression-min-calls", 100,
+		"Calls a query needs in each window before the snapshot report judges it regressed")
+	regressionFactor := flag.Float64("advisor.regression-factor", 2,
+		"Latency change, above 1, that the snapshot report counts as a regression (query.regression findings)")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
@@ -114,6 +119,10 @@ func main() {
 	}
 	if *compareRetention < 0 || *compareValues < 2 {
 		logger.Error("invalid flag: --pgsm.compare-retention must be 0 or more and --pgsm.compare-values at least 2")
+		os.Exit(1)
+	}
+	if *regressionMinCalls < 1 || !(*regressionFactor > 1) || math.IsInf(*regressionFactor, 0) {
+		logger.Error("invalid flag: --advisor.regression-min-calls must be at least 1 and --advisor.regression-factor above 1")
 		os.Exit(1)
 	}
 
@@ -198,6 +207,7 @@ func main() {
 		{Address: "-/healthy", Text: "Health"},
 	}
 	queries := api.NewQueries(src, coll, *timeout, logger)
+	queries.SetRegressionThresholds(*regressionMinCalls, *regressionFactor)
 	if *queryAPI {
 		mux.Handle("/api/v1/", api.New(queries))
 		links = append(links,

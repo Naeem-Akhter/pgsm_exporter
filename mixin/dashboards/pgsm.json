@@ -14,6 +14,16 @@
     "to": "now"
   },
   "refresh": "30s",
+  "links": [
+    {
+      "title": "What got slower than a day ago, and why",
+      "type": "link",
+      "icon": "info",
+      "url": "${exporter_url}/api/v1/compare?format=markdown",
+      "targetBlank": true,
+      "tooltip": "The exporter's query comparison: the last hour against the same hour a day earlier, with the likely cause"
+    }
+  ],
   "panels": [
     {
       "id": 1,
@@ -578,6 +588,11 @@
               "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
               "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
               "targetBlank": true
+            },
+            {
+              "title": "What got slower in ${__field.labels.datname} than a day ago, and why",
+              "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}",
+              "targetBlank": true
             }
           ]
         },
@@ -692,6 +707,11 @@
             {
               "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
               "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}",
+              "targetBlank": true
+            },
+            {
+              "title": "What got slower in ${__field.labels.datname} than a day ago, and why",
+              "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}",
               "targetBlank": true
             }
           ]
@@ -1264,7 +1284,7 @@
           "text": "http://localhost:9188",
           "value": "http://localhost:9188"
         },
-        "description": "Where your browser reaches pgsm_exporter, for the Show SQL links."
+        "description": "Where your browser reaches pgsm_exporter, for the Show SQL and comparison links."
       }
     ]
   }

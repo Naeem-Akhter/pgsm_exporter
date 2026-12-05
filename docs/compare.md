@@ -26,6 +26,10 @@ same hour a day earlier. The exporter keeps per-query sums for every
 works without Prometheus and survives pg_stat_monitor's short retention.
 Windows end at the last complete 5-minute slot.
 
+To see it on the compose demo, run `docker/regression-demo.sh`: it drops
+the primary key that pgbench's account lookup uses, waits for a full
+5-minute slot, prints the comparison below, and restores the key.
+
 The exporter reads pg_stat_monitor when Prometheus scrapes `/metrics`
 (or the OpenTelemetry push runs), and the comparison shows the data as of
 that read. Scrapes must come at least every `pgsm_max_buckets` ×
@@ -59,6 +63,7 @@ a new label value per deploy would grow Prometheus's series forever.
 curl -s localhost:9188/api/v1/compare                                # last hour vs a day earlier
 curl -s 'localhost:9188/api/v1/compare?window=30m&offset=1h'          # last 30 minutes vs an hour earlier
 curl -s 'localhost:9188/api/v1/compare?before=v41&after=v42'          # two releases (--pgsm.compare-by)
+curl -s 'localhost:9188/api/v1/compare?datname=app&format=markdown'   # one database, as a Markdown table
 curl -s localhost:9188/api/v1/compare/values                         # releases the exporter holds
 ```
 
@@ -67,10 +72,12 @@ curl -s localhost:9188/api/v1/compare/values                         # releases 
 | `window` | `1h` | Length of each window, a multiple of 5m |
 | `offset` | `24h` | How far back the baseline window is, a multiple of 5m |
 | `before`, `after` | | Two values of `--pgsm.compare-by`; replaces `window` and `offset` |
+| `datname`, `username` | | Only the queries of this database or user; counts and `limit` apply after the filter |
 | `min_calls` | `100` | Calls a query needs in each window for its latency to be judged |
 | `factor` | `2` | Latency change that counts as regressed (or improved, 1/factor) |
 | `limit` | `20` | Queries returned, regressions first |
 | `all` | `false` | Also return unchanged queries |
+| `format` | `json` | `markdown` returns the result as a Markdown table, for an incident channel or a ticket |
 
 A query is **regressed** when it has at least `min_calls` in both windows
 and its 95th percentile (from pg_stat_monitor's histogram) rose by at
@@ -117,6 +124,11 @@ This is the demo's pgbench lookup after its primary key was dropped at
 The same comparison is the `compare_windows` tool of the
 [MCP server](mcp.md), and the [snapshot report](advisors.md) turns the
 top regressions into `query.regression` findings.
+
+The Grafana dashboard links here too: the "What got slower than a day
+ago, and why" link at the top, and a link on the latency panels' series
+that compares that series' database. Both use the dashboard's
+`exporter_url` variable, like the Show SQL links.
 
 ## Alerting
 
