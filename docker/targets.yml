@@ -3,5 +3,10 @@
 targets:
   - name: pg18
     dsn: postgres://pgsm_exporter:pgsm_exporter@postgres:5432/postgres
+    index_advisor:
+      dsn: postgres://pgsm_index_advisor:pgsm_index_advisor@postgres:5432/postgres
   - name: pg14
     dsn: postgres://pgsm_exporter:pgsm_exporter@postgres14:5432/postgres
+    # PostgreSQL 14 is too old for the index advisor, and it says so.
+    index_advisor:
+      dsn: postgres://pgsm_index_advisor:pgsm_index_advisor@postgres14:5432/postgres

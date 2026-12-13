@@ -183,6 +183,7 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--pgsm.compare-values` | | `5` | Releases (`--pgsm.compare-by` values) kept in memory |
 | `--advisor.regression-min-calls` | | `100` | Calls a query needs in each window before the snapshot report judges it regressed |
 | `--advisor.regression-factor` | | `2` | Latency change, above 1, that the snapshot report counts as a regression |
+| `--advisor.index-dsn` | `PGSM_EXPORTER_INDEX_ADVISOR_DSN` | (none) | Turn on the [index advisor](https://naeem-akhter.github.io/pgsm_exporter/index-advisor/), which connects with this DSN; needs hypopg, PostgreSQL 16 or later and `SELECT` on the tables |
 | `--collector.<module>` | | off | Enable an [optional module](#optional-modules), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--collector.health.tables-top-n` | | `10` | Tables the health module exports dead tuples for, most first |
@@ -513,6 +514,7 @@ tools are read-only:
 | `get_query` | SQL text, plan, relations, users and applications behind a `queryid` |
 | `snapshot_report` | The [snapshot report](#advisors-and-snapshot-report) with advisor findings |
 | `compare_windows` | [What got slower](#what-got-slower-and-why) than a day ago or than the previous release, and the likely cause |
+| `suggest_index` | With the [index advisor](https://naeem-akhter.github.io/pgsm_exporter/index-advisor/) on: which index would help a query, by the planner's estimate (hypopg; nothing is created) |
 | `list_targets` | With `--config.targets`: the servers watched, and where the execution time goes; the other tools then take a `target` |
 
 ```bash

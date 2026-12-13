@@ -12,5 +12,9 @@ data:
       {{- range $i, $t := .Values.targets }}
       - name: {{ required (printf "targets[%d].name is required" $i) $t.name | quote }}
         dsn_file: /etc/pgsm-exporter/dsn/{{ $i }}/dsn
+        {{- if $t.indexAdvisor }}
+        index_advisor:
+          dsn_file: /etc/pgsm-exporter/index-advisor-dsn/{{ $i }}/dsn
+        {{- end }}
       {{- end }}
 {{- end }}

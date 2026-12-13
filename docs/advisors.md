@@ -48,7 +48,7 @@ at the 50 top-ranked queries.
 
 | Advisor | Severity | Fires when |
 |---|---|---|
-| `query.seq_scan` | warning | One of the 10 top queries with a mean of at least 5 ms over at least 10 calls has a plan with `Seq Scan on t` and a `Filter:`. Needs plan capture. Constants in the filter are shown as `?`. |
+| `query.seq_scan` | warning | One of the 10 top queries with a mean of at least 5 ms over at least 10 calls has a plan with `Seq Scan on t` and a `Filter:`. Needs plan capture. Constants in the filter are shown as `?`. With the [index advisor](index-advisor.md), the advice names an index, or the finding becomes info when none helps. |
 | `query.regression` | warning | One of the 5 costliest [regressions](compare.md): at least 100 calls (`--advisor.regression-min-calls`) in the last hour and in the same hour a day earlier (an hour earlier while the exporter holds less than a day), and the p95 (or mean) at least doubled (`--advisor.regression-factor`). The detail names the likely cause. |
 | `query.cache_misses` | warning | At least 20% of the query's shared block accesses missed `shared_buffers`, and at least 10,000 blocks (78 MiB) were read. |
 | `query.slow_tail` | warning | Over at least 100 calls, the 99th percentile is at least 10 times the mean and at least 100 ms. The percentile is the upper bound of pg_stat_monitor's histogram range that holds it. |
@@ -68,6 +68,8 @@ not suit your workload, open an issue with the numbers.
 
 Building a report copies the exporter's state under the scrape lock
 (microseconds) and looks up at most 10 plans in pg_stat_monitor, each by
-`queryid` within `--scrape.timeout`. Lookups are cached like the query
+`queryid` within `--scrape.timeout`. With the [index advisor](index-advisor.md)
+on, it also plans the queries with `query.seq_scan` findings, all of them
+together within another `--scrape.timeout`. Lookups are cached like the query
 API's. Nothing is computed on scrapes, so the report adds no cost
 unless someone asks for it.

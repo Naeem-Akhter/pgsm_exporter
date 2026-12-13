@@ -8,6 +8,16 @@ of the public interface.
 ## Unreleased
 
 ### Added
+- Index advisor (`docs/index-advisor.md`): for a `SELECT` that filters a
+  table with a sequential scan, proposes a btree index with the planner's
+  cost estimate before and after, using hypopg and
+  `EXPLAIN (GENERIC_PLAN)`. Nothing is created and the query is not run.
+  Off by default; `--advisor.index-dsn` (or `index_advisor` per target)
+  gives it its own connection. PostgreSQL 16 or later. Served as
+  `/api/v1/queries/{queryid}/index` and the `suggest_index` MCP tool, and
+  used by the snapshot report's `query.seq_scan` findings.
+- The demo has an `orders` table and query for it, and its PostgreSQL
+  image includes hypopg.
 - Several servers from one exporter: `--config.targets` names servers in
   a YAML file (`dsn_file`, `dsn_env` or `dsn` each), and every series of
   a server gets a `target` label. `/metrics?target=<name>` serves one

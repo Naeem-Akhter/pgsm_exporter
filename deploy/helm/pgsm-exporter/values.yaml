@@ -22,6 +22,10 @@ database:
 #   targets:
 #     - {name: orders, existingSecret: orders-dsn}              # key "dsn"
 #     - {name: billing, existingSecret: billing-app, dsnKey: uri}
+# A target may also have the index advisor's own DSN (docs/index-advisor.md):
+#     - name: shop
+#       existingSecret: shop-dsn
+#       indexAdvisor: {existingSecret: shop-index-advisor}    # key "dsn"
 targets: []
 
 # Exporter flags (see the configuration docs).

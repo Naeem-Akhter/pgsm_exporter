@@ -25,6 +25,7 @@ import (
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/indexadvisor"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/mcpserver"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/otlp"
@@ -79,6 +80,8 @@ func main() {
 		"Calls a query needs in each window before the snapshot report judges it regressed")
 	regressionFactor := flag.Float64("advisor.regression-factor", 2,
 		"Latency change, above 1, that the snapshot report counts as a regression (query.regression findings)")
+	indexDSN := flag.String("advisor.index-dsn", os.Getenv("PGSM_EXPORTER_INDEX_ADVISOR_DSN"),
+		"Turn on the index advisor, which connects with this DSN: its role needs SELECT on the application's tables, and hypopg must be installed (PostgreSQL 16 or later; env PGSM_EXPORTER_INDEX_ADVISOR_DSN; with --config.targets set index_advisor per target instead)")
 	idle := flag.Duration("pgsm.idle-timeout", time.Hour,
 		"Stop tracking a query after this long without activity (bounds memory)")
 	queryAPI := flag.Bool("web.query-api", true,
@@ -109,6 +112,9 @@ func main() {
 	case *dsn != "" && *targetsFile != "":
 		logger.Error("give --pg.dsn or --config.targets, not both")
 		os.Exit(1)
+	case *targetsFile != "" && *indexDSN != "":
+		logger.Error("--advisor.index-dsn does not work with --config.targets; set index_advisor for each target in the file")
+		os.Exit(1)
 	case *targetsFile != "":
 		var err error
 		if specs, err = targets.Load(*targetsFile); err != nil {
@@ -117,6 +123,9 @@ func main() {
 		}
 	case *dsn != "":
 		specs = []targets.Target{{DSN: *dsn}}
+		if *indexDSN != "" {
+			specs[0].IndexAdvisor = &targets.Credentials{DSN: *indexDSN}
+		}
 	default:
 		logger.Error("no DSN given: set --pg.dsn or PGSM_EXPORTER_DSN, or list servers in --config.targets")
 		os.Exit(1)
@@ -363,6 +372,19 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 		collectors: []prometheus.Collector{coll, mods},
 	}
 	t.queries.SetTarget(spec.Name)
+	indexDSN, err := spec.ResolveIndexAdvisorDSN()
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("index advisor: %w", err)
+	}
+	if indexDSN != "" {
+		a, err := indexadvisor.New(indexDSN, timeout, logger)
+		if err != nil {
+			pool.Close()
+			return nil, fmt.Errorf("invalid index advisor DSN: %w", err)
+		}
+		t.queries.SetIndexAdvisor(a)
+	}
 	t.register(t.reg)
 	return t, nil
 }

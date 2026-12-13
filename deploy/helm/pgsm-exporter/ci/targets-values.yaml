@@ -2,5 +2,6 @@
 targets:
   - {name: orders, existingSecret: orders-dsn}
   - {name: billing, existingSecret: billing-app, dsnKey: uri}
+  - {name: shop, existingSecret: shop-dsn, indexAdvisor: {existingSecret: shop-index-advisor, dsnKey: uri}}
 config:
   mcp: true
