@@ -1,6 +1,6 @@
 module github.com/Naeem-Akhter/pgsm_exporter/otelcol
 
-go 1.27.4
+go 1.27.5
 
 // Local development builds against this checkout. A replace in a
 // dependency is ignored, so users get the version required below.
