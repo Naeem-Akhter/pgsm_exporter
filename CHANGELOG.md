@@ -47,6 +47,11 @@ of the public interface.
   `histogram_quantile` over a window that spans the upgrade can be off
   for that window.
 
+### Security
+- Build with Go 1.27.5 and golang.org/x/net 0.64.0, which fix
+  vulnerabilities govulncheck found in `net/http`, `encoding/json` and
+  `mime/multipart`.
+
 ## v0.7.0 (2026-12-05)
 
 ### Added
