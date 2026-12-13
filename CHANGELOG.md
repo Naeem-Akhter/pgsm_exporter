@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased
+## v0.8.0 (2026-12-15)
 
 ### Added
 - Index advisor (`docs/index-advisor.md`): for a `SELECT` that filters a
