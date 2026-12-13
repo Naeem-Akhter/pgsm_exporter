@@ -22,6 +22,7 @@ the client chooses.
 | `snapshot_report` | none | The [snapshot report](advisors.md): settings, totals, top queries and advisor findings, as Markdown text plus JSON. A good first call for "why is the database slow?" |
 | `compare_windows` | `window`, `offset` (e.g. `1h`, `24h`), or `before` and `after` (two releases); `datname`, `username`; `min_calls`, `factor`, `limit` | [What got slower, and why](compare.md): the queries that got slower than a day earlier (or than the previous release), costliest first, with the likely cause, as Markdown text plus JSON. For "why is it slower than yesterday?" or "did the deploy make anything slower?" |
 | `get_query` | `queryid` (decimal string) | The same object as [`/api/v1/queries/{queryid}`](query-api.md): text, command, relations, newest plan, databases, users, applications, last seen, `cached` |
+| `suggest_index` | `queryid` | Only with the [index advisor](index-advisor.md) on: a `CREATE INDEX` statement that lowers the planner's cost estimate, with the cost before and after, or that no index helps |
 
 Counts are totals since the exporter started tracking each query;
 the ranking favours recent execution time (see `--pgsm.rank-half-life`).

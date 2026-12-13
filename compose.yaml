@@ -43,6 +43,8 @@ services:
     environment:
       PGSM_EXPORTER_DSN: postgres://pgsm_exporter:pgsm_exporter@postgres:5432/postgres
       PGSM_EXPORTER_GROUP_BY: application_name,comment.route
+      # The index advisor's own login (docker/postgres/init.sql).
+      PGSM_EXPORTER_INDEX_ADVISOR_DSN: postgres://pgsm_index_advisor:pgsm_index_advisor@postgres:5432/postgres
     # Optional modules; see "Optional modules" in the README.
     command: ["--collector.activity", "--collector.wait_sampling", "--collector.pg_stat_statements",
               "--collector.health", "--web.mcp",
@@ -82,13 +84,14 @@ services:
     command:
       - |
         pgbench -i -q
+        psql -qf /workload/setup.sql
         # A statement that fails every few seconds, for the error panels.
         # (pgbench stops a client on any error, so it runs from psql.)
         while true; do psql -qc 'SELECT 1/0' 2>/dev/null; sleep 3; done &
         while true; do
           pgbench -n -c 2 -R 20 -T 600 -D checkout_sleep="$$CHECKOUT_SLEEP" \
             -b tpcb-like@10 -b select-only@10 \
-            -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2
+            -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2 -f /workload/orders.sql@3
         done
     depends_on:
       postgres:

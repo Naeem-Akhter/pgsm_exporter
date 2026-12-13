@@ -127,6 +127,11 @@ spec:
             - name: dsn-{{ $i }}
               mountPath: /etc/pgsm-exporter/dsn/{{ $i }}
               readOnly: true
+            {{- if $t.indexAdvisor }}
+            - name: index-advisor-dsn-{{ $i }}
+              mountPath: /etc/pgsm-exporter/index-advisor-dsn/{{ $i }}
+              readOnly: true
+            {{- end }}
             {{- end }}
             {{- if .Values.webConfigSecret }}
             - name: web-config
@@ -151,6 +156,12 @@ spec:
           secret:
             secretName: {{ required (printf "targets[%d].existingSecret is required" $i) $t.existingSecret }}
             items: [{key: {{ default "dsn" $t.dsnKey }}, path: dsn}]
+        {{- with $t.indexAdvisor }}
+        - name: index-advisor-dsn-{{ $i }}
+          secret:
+            secretName: {{ required (printf "targets[%d].indexAdvisor.existingSecret is required" $i) .existingSecret }}
+            items: [{key: {{ default "dsn" .dsnKey }}, path: dsn}]
+        {{- end }}
         {{- end }}
         {{- if .Values.webConfigSecret }}
         - name: web-config

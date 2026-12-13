@@ -41,7 +41,7 @@ The same levels apply to the exporter's other public interfaces:
 |---|---|
 | Command-line flags and their environment variables | stable for flags that exist in v0.6.0; new flags start beta |
 | `/api/v1/queries`, `/api/v1/report` JSON fields | beta |
-| `/api/v1/compare` | alpha |
+| `/api/v1/compare`, `/api/v1/queries/{queryid}/index` | alpha |
 | MCP tool names and input/output schemas | alpha |
 | OpenTelemetry receiver `postgresql.query.*` metrics | alpha, until they follow the OpenTelemetry database semantic conventions |
 | Mixin recording rule names (`pgsm:*`) | beta |

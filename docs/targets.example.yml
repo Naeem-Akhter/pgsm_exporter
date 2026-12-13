@@ -5,6 +5,10 @@ targets:
   # The connection string in a file, e.g. a mounted Kubernetes Secret.
   - name: orders
     dsn_file: /run/secrets/orders-dsn
+    # Optional: the index advisor's own connection, with SELECT on the
+    # tables (docs/index-advisor.md).
+    index_advisor:
+      dsn_file: /run/secrets/orders-index-advisor-dsn
   # The connection string in an environment variable of the exporter.
   - name: billing
     dsn_env: BILLING_DSN

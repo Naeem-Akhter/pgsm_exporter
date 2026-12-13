@@ -10,7 +10,8 @@ ARG PG_WAIT_SAMPLING_VERSION=1.1.11
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-        build-essential curl ca-certificates libkrb5-dev "postgresql-server-dev-${PG_MAJOR}"; \
+        build-essential curl ca-certificates libkrb5-dev "postgresql-server-dev-${PG_MAJOR}" \
+        "postgresql-${PG_MAJOR}-hypopg"; \
     curl -fsSL "https://github.com/percona/pg_stat_monitor/archive/refs/tags/${PGSM_VERSION}.tar.gz" \
         | tar -xz -C /tmp; \
     make -C "/tmp/pg_stat_monitor-${PGSM_VERSION}" USE_PGXS=1 install; \

@@ -47,10 +47,11 @@ services:
     command:
       - |
         pgbench -i -q
+        psql -qf /workload/setup.sql
         while true; do
           pgbench -n -c 1 -R 5 -T 600 -D checkout_sleep=0.1 \
             -b tpcb-like@10 -b select-only@10 \
-            -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2
+            -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2 -f /workload/orders.sql@3
         done
     depends_on:
       postgres14:
@@ -58,7 +59,9 @@ services:
 
   exporter:
     environment:
-      PGSM_EXPORTER_DSN: !reset null # the targets file replaces it
+      # The targets file replaces these.
+      PGSM_EXPORTER_DSN: !reset null
+      PGSM_EXPORTER_INDEX_ADVISOR_DSN: !reset null
       PGSM_EXPORTER_TARGETS: /etc/pgsm-exporter/targets.yml
     volumes:
       - ./docker/targets.yml:/etc/pgsm-exporter/targets.yml:ro

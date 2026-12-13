@@ -46,6 +46,7 @@ nav:
   - What got slower, and why: compare.md
   - MCP server: mcp.md
   - Advisors and snapshot report: advisors.md
+  - Index advisor: index-advisor.md
   - Optional modules: modules.md
   - Kubernetes: kubernetes.md
   - OpenTelemetry: opentelemetry.md

@@ -20,6 +20,7 @@ import (
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/advisor"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/compare"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/indexadvisor"
 )
 
 // Lookup finds one query in pg_stat_monitor; collector.PGSource
@@ -144,6 +145,8 @@ type Queries struct {
 	regression compare.Options
 	// target names the server in reports; "" for a single one.
 	target string
+	// indexes proposes indexes; nil when it is not configured.
+	indexes IndexAdvisor
 }
 
 // NewQueries returns a Queries. Each lookup may spend at most timeout in
@@ -164,6 +167,67 @@ func (q *Queries) SetRegressionThresholds(minCalls int64, factor float64) {
 // comparisons say which one they are about. Call it before serving.
 func (q *Queries) SetTarget(name string) { q.target = name }
 
+// IndexAdvisor proposes an index for a query; *indexadvisor.Advisor
+// implements it.
+type IndexAdvisor interface {
+	Suggest(ctx context.Context, q collector.QueryInfo) (indexadvisor.Result, error)
+}
+
+// ErrIndexAdvisorDisabled means no connection for the index advisor is
+// configured.
+var ErrIndexAdvisorDisabled = errors.New("the index advisor is off: set --advisor.index-dsn, or index_advisor for the target")
+
+// SetIndexAdvisor turns SuggestIndex on. Call it before serving.
+func (q *Queries) SetIndexAdvisor(a IndexAdvisor) { q.indexes = a }
+
+// HasIndexAdvisor reports whether SuggestIndex can answer.
+func (q *Queries) HasIndexAdvisor() bool { return q.indexes != nil }
+
+// SuggestIndex looks for an index that would help the query. Errors are
+// ErrIndexAdvisorDisabled, those of Get, an indexadvisor.UnavailableError
+// or an indexadvisor.QueryError.
+func (q *Queries) SuggestIndex(ctx context.Context, id int64) (indexadvisor.Result, error) {
+	if q.indexes == nil {
+		return indexadvisor.Result{}, ErrIndexAdvisorDisabled
+	}
+	info, _, err := q.Get(ctx, id)
+	if err != nil {
+		return indexadvisor.Result{}, err
+	}
+	res, err := q.indexes.Suggest(ctx, info)
+	if err != nil {
+		return indexadvisor.Result{}, err
+	}
+	res.Target = q.target
+	return res, nil
+}
+
+// checkSeqScans asks the index advisor about every query.seq_scan finding
+// and puts its answer in the advice. All of them together may take the
+// lookup timeout; findings it does not get to keep their general advice.
+func (q *Queries) checkSeqScans(ctx context.Context, rep *advisor.Report) {
+	if q.indexes == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, q.timeout)
+	defer cancel()
+	rep.CheckSeqScans(func(queryid string) (advisor.IndexCheck, bool) {
+		id, err := strconv.ParseInt(queryid, 10, 64)
+		if err != nil || ctx.Err() != nil {
+			return advisor.IndexCheck{}, false
+		}
+		res, err := q.SuggestIndex(ctx, id)
+		if err != nil || res.Status == indexadvisor.NoCandidate {
+			return advisor.IndexCheck{}, false
+		}
+		c := advisor.IndexCheck{Reason: res.Reason}
+		if res.Index != nil {
+			c.DDL = res.Index.DDL
+		}
+		return c, true
+	})
+}
+
 // Summary returns the tracker's state without any queries.
 func (q *Queries) Summary() collector.Snapshot { return q.tracker.Snapshot(0) }
 
@@ -181,6 +245,7 @@ func (q *Queries) Top(n int) []collector.TrackedQuery { return q.tracker.TopQuer
 func (q *Queries) Report(ctx context.Context) advisor.Report {
 	rep := advisor.Build(ctx, q.tracker.Snapshot(advisor.Scope), q, time.Now())
 	rep.Target = q.target
+	q.checkSeqScans(ctx, &rep)
 	res, err := q.Compare(CompareParams{Options: q.regression})
 	var notCovered collector.NotCoveredError
 	if errors.As(err, &notCovered) {
@@ -223,6 +288,9 @@ func (q *Queries) Get(ctx context.Context, id int64) (info collector.QueryInfo, 
 //
 //	GET /api/v1/queries            the tracked queries, most load first
 //	GET /api/v1/queries/{queryid}  text, plan and users of one query
+//	GET /api/v1/queries/{queryid}/index
+//	                               an index that would help the query, by
+//	                               the planner's estimate
 //	GET /api/v1/report             snapshot report with advisor findings;
 //	                               ?format=markdown for Markdown
 //	GET /api/v1/compare            queries that got slower: the last hour
@@ -239,6 +307,7 @@ func New(queries *Queries) *Handler {
 	h := &Handler{queries: queries, mux: http.NewServeMux()}
 	h.mux.HandleFunc("GET /api/v1/queries", h.list)
 	h.mux.HandleFunc("GET /api/v1/queries/{queryid}", h.query)
+	h.mux.HandleFunc("GET /api/v1/queries/{queryid}/index", h.suggestIndex)
 	h.mux.HandleFunc("GET /api/v1/report", h.report)
 	h.mux.HandleFunc("GET /api/v1/compare", h.compare)
 	h.mux.HandleFunc("GET /api/v1/compare/values", h.compareValues)
@@ -288,6 +357,26 @@ func (h *Handler) query(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 	default:
 		writeJSON(w, http.StatusOK, ToJSON(info, cached))
+	}
+}
+
+func (h *Handler) suggestIndex(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("queryid"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "queryid must be a 64-bit integer")
+		return
+	}
+	res, err := h.queries.SuggestIndex(r.Context(), id)
+	var query indexadvisor.QueryError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrIndexAdvisorDisabled), errors.Is(err, ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &query):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	default:
+		writeError(w, http.StatusServiceUnavailable, err.Error())
 	}
 }
 

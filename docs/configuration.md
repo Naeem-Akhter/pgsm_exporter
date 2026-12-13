@@ -27,6 +27,7 @@ a container.
 | `--pgsm.compare-values` | | `5` | Releases (`--pgsm.compare-by` values) kept in memory |
 | `--advisor.regression-min-calls` | | `100` | Calls a query needs in each window before the snapshot report judges it regressed |
 | `--advisor.regression-factor` | | `2` | Latency change, above 1, that the snapshot report counts as a regression |
+| `--advisor.index-dsn` | `PGSM_EXPORTER_INDEX_ADVISOR_DSN` | (none) | Turn on the [index advisor](index-advisor.md), which connects with this DSN; needs hypopg, PostgreSQL 16 or later and `SELECT` on the tables |
 | `--collector.<module>` | | off | Enable an [optional module](modules.md), e.g. `--collector.activity` |
 | `--collector.activity.top-n` | | `20` | Per-query session and blocking series the activity module exports at most |
 | `--collector.health.tables-top-n` | | `10` | Tables the [health module](modules.md#health) exports dead tuples for |
@@ -74,6 +75,8 @@ never served.
 - **Query API and MCP:** `/api/v1/*` needs `?target=<name>`. With
   `--web.mcp`, a `list_targets` tool lists the servers and the other
   tools take a `target`; see [MCP](mcp.md#several-servers).
+- **Index advisor:** each target can have an `index_advisor` connection;
+  see [Index advisor](index-advisor.md#setup).
 - **Same settings everywhere:** flags such as `--pgsm.top-n` and the
   `--collector.*` modules apply to every target.
 

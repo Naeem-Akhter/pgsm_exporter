@@ -23,6 +23,27 @@ type Target struct {
 	DSN     string `yaml:"dsn"`
 	DSNFile string `yaml:"dsn_file"`
 	DSNEnv  string `yaml:"dsn_env"`
+	// IndexAdvisor, when set, is the connection the index advisor uses:
+	// its role needs more than the exporter's.
+	IndexAdvisor *Credentials `yaml:"index_advisor"`
+}
+
+// Credentials is a second connection string for a target; exactly one
+// field is set, as for Target.
+type Credentials struct {
+	DSN     string `yaml:"dsn"`
+	DSNFile string `yaml:"dsn_file"`
+	DSNEnv  string `yaml:"dsn_env"`
+}
+
+func (c Credentials) valid() bool {
+	n := 0
+	for _, s := range []string{c.DSN, c.DSNFile, c.DSNEnv} {
+		if s != "" {
+			n++
+		}
+	}
+	return n == 1
 }
 
 type file struct {
@@ -62,14 +83,11 @@ func Parse(b []byte) ([]Target, error) {
 			return nil, fmt.Errorf("targets file: target %q is listed twice", t.Name)
 		}
 		seen[t.Name] = true
-		n := 0
-		for _, s := range []string{t.DSN, t.DSNFile, t.DSNEnv} {
-			if s != "" {
-				n++
-			}
-		}
-		if n != 1 {
+		if !(Credentials{t.DSN, t.DSNFile, t.DSNEnv}).valid() {
 			return nil, fmt.Errorf("targets file: target %q needs exactly one of dsn, dsn_file and dsn_env", t.Name)
+		}
+		if t.IndexAdvisor != nil && !t.IndexAdvisor.valid() {
+			return nil, fmt.Errorf("targets file: target %q: index_advisor needs exactly one of dsn, dsn_file and dsn_env", t.Name)
 		}
 	}
 	return f.Targets, nil
@@ -78,24 +96,36 @@ func Parse(b []byte) ([]Target, error) {
 // ResolveDSN returns the target's connection string. Errors name the file
 // or variable, never its content.
 func (t Target) ResolveDSN() (string, error) {
+	return t.resolve(Credentials{t.DSN, t.DSNFile, t.DSNEnv})
+}
+
+// ResolveIndexAdvisorDSN is ResolveDSN for IndexAdvisor; "" without one.
+func (t Target) ResolveIndexAdvisorDSN() (string, error) {
+	if t.IndexAdvisor == nil {
+		return "", nil
+	}
+	return t.resolve(*t.IndexAdvisor)
+}
+
+func (t Target) resolve(c Credentials) (string, error) {
 	switch {
-	case t.DSNFile != "":
-		b, err := os.ReadFile(t.DSNFile)
+	case c.DSNFile != "":
+		b, err := os.ReadFile(c.DSNFile)
 		if err != nil {
 			return "", fmt.Errorf("target %q: %w", t.Name, err)
 		}
 		dsn := strings.TrimSpace(string(b))
 		if dsn == "" {
-			return "", fmt.Errorf("target %q: %s is empty", t.Name, t.DSNFile)
+			return "", fmt.Errorf("target %q: %s is empty", t.Name, c.DSNFile)
 		}
 		return dsn, nil
-	case t.DSNEnv != "":
-		dsn := os.Getenv(t.DSNEnv)
+	case c.DSNEnv != "":
+		dsn := os.Getenv(c.DSNEnv)
 		if dsn == "" {
-			return "", fmt.Errorf("target %q: environment variable %s is not set", t.Name, t.DSNEnv)
+			return "", fmt.Errorf("target %q: environment variable %s is not set", t.Name, c.DSNEnv)
 		}
 		return dsn, nil
 	default:
-		return t.DSN, nil
+		return c.DSN, nil
 	}
 }

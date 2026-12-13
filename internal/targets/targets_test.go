@@ -14,13 +14,15 @@ targets:
     dsn_file: /run/secrets/orders
   - name: billing-db.eu
     dsn_env: BILLING_DSN
+    index_advisor: {dsn_env: BILLING_ADVISOR_DSN}
   - name: local
     dsn: postgres://localhost/postgres
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[0].Name != "orders" || got[1].DSNEnv != "BILLING_DSN" || got[2].DSN == "" {
+	if len(got) != 3 || got[0].Name != "orders" || got[1].DSNEnv != "BILLING_DSN" || got[2].DSN == "" ||
+		got[0].IndexAdvisor != nil || got[1].IndexAdvisor == nil || got[1].IndexAdvisor.DSNEnv != "BILLING_ADVISOR_DSN" {
 		t.Errorf("got %+v", got)
 	}
 
@@ -28,6 +30,7 @@ targets:
 		{`targets: []`, "no targets"},
 		{"targets:\n  - name: a\n", "exactly one of"},
 		{"targets:\n  - name: a\n    dsn: x\n    dsn_env: Y\n", "exactly one of"},
+		{"targets:\n  - name: a\n    dsn: x\n    index_advisor: {}\n", "index_advisor needs exactly one of"},
 		{"targets:\n  - name: a\n    dsn: x\n  - name: a\n    dsn: y\n", "listed twice"},
 		{"targets:\n  - name: 'a b'\n    dsn: x\n", "must be"},
 		{"targets:\n  - name: a\n    dns: x\n", "not found"}, // misspelt key

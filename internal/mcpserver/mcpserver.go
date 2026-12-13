@@ -25,6 +25,7 @@ import (
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/compare"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/indexadvisor"
 )
 
 // maxLimit bounds the queries one tool call returns: an assistant's
@@ -241,6 +242,28 @@ func New(targets []Target, version string) *mcp.Server {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: res.Markdown()}}}, res, nil
 	})
+	if slices.ContainsFunc(targets, func(t Target) bool { return t.Queries.HasIndexAdvisor() }) {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:  "suggest_index",
+			Title: "An index that would help a query",
+			Description: "Looks for an index that lowers the planner's cost estimate of one SELECT query that filters a table with a sequential scan, by planning it with hypothetical indexes. " +
+				"Nothing is created and the query is not run. Returns the CREATE INDEX statement with the cost before and after, or says that no index helps. " +
+				"Costs are planner estimates, not times: never present them as a measured speedup, and tell the user to test the index first.",
+			Annotations: readOnly,
+			InputSchema: inputSchema[GetQueryInput](srv),
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetQueryInput) (*mcp.CallToolResult, indexadvisor.Result, error) {
+			queries, err := srv.get(in.Target)
+			if err != nil {
+				return nil, indexadvisor.Result{}, err
+			}
+			id, err := strconv.ParseInt(in.QueryID, 10, 64)
+			if err != nil {
+				return nil, indexadvisor.Result{}, fmt.Errorf("queryid must be a 64-bit integer, got %q", in.QueryID)
+			}
+			res, err := queries.SuggestIndex(ctx, id)
+			return nil, res, err
+		})
+	}
 	return s
 }
 
@@ -346,7 +369,7 @@ func (in LimitInput) limit() (int, error) {
 	return in.Limit, nil
 }
 
-// GetQueryInput is the input of get_query.
+// GetQueryInput is the input of get_query and suggest_index.
 type GetQueryInput struct {
 	Target  string `json:"target,omitempty" jsonschema:"the PostgreSQL server to ask about; list_targets has the names"`
 	QueryID string `json:"queryid" jsonschema:"the queryid, as a decimal string (queryids are signed 64-bit integers)"`

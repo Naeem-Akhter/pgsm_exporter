@@ -13,6 +13,10 @@ JSON, next to `/metrics`, behind the same TLS and basic auth.
 :   Text, command, relations, newest captured plan, databases, users,
     applications and last-seen time of one query.
 
+`GET /api/v1/queries/{queryid}/index`
+:   An index that would help the query, by the planner's estimate, with
+    the [index advisor](index-advisor.md) on.
+
 `GET /api/v1/report`
 :   The [snapshot report](advisors.md) with advisor findings, as JSON
     or, with `?format=markdown`, Markdown.

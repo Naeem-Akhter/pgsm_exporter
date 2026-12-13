@@ -53,6 +53,10 @@ The chart mounts each Secret as a file and writes a targets file that
 holds only names and paths. Every series of a server gets a
 `target="<name>"` label; see
 [Several servers from one exporter](configuration.md#several-servers-from-one-exporter).
+For the [index advisor](index-advisor.md), add
+`indexAdvisor: {existingSecret: orders-index-advisor, dsnKey: dsn}` to a
+target. With a single `database`, set `PGSM_EXPORTER_INDEX_ADVISOR_DSN`
+from a Secret through `extraEnv`.
 The exporter reads the DSNs at startup, so restart it after changing a
 Secret. Keep `replicaCount: 1`: a second replica would export every
 server twice.

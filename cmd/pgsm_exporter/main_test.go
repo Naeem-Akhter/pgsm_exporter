@@ -160,6 +160,7 @@ func TestBadFlags(t *testing.T) {
 	}{
 		{"no server", nil, "no DSN given"},
 		{"dsn and targets", []string{dsn, "--config.targets=x.yml"}, "not both"},
+		{"index advisor and targets", []string{"--config.targets=x.yml", "--advisor.index-dsn=postgres://x"}, "set index_advisor for each target"},
 		{"missing targets file", []string{"--config.targets=/nonexistent.yml"}, "cannot read targets"},
 		{"negative refresh", []string{dsn, "--pgsm.refresh-interval=-1s"}, "--pgsm.refresh-interval"},
 		{"bad compare-by", []string{dsn, "--pgsm.compare-by=nope"}, "--pgsm.compare-by"},
