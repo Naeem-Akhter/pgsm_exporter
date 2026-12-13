@@ -59,7 +59,7 @@ var tracked = fakeTracker{
 func session(t *testing.T, lookup api.Lookup) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
-	srv := New(api.NewQueries(lookup, tracked, time.Second, quiet), "test")
+	srv := New([]Target{{Queries: api.NewQueries(lookup, tracked, time.Second, quiet)}}, "test")
 	st, ct := mcp.NewInMemoryTransports()
 	if _, err := srv.Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestToolsAreReadOnly(t *testing.T) {
 // TestHTTP checks the transport as a client sees it: plain JSON over POST,
 // no session header, and cross-site and DNS-rebinding requests refused.
 func TestHTTP(t *testing.T) {
-	srv := httptest.NewServer(Handler(New(api.NewQueries(&fakeLookup{}, tracked, time.Second, quiet), "test")))
+	srv := httptest.NewServer(Handler(New([]Target{{Queries: api.NewQueries(&fakeLookup{}, tracked, time.Second, quiet)}}, "test")))
 	defer srv.Close()
 
 	post := func(body string, header map[string]string) *http.Response {

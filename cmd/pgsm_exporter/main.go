@@ -115,10 +115,6 @@ func main() {
 			logger.Error("cannot read targets", "file", *targetsFile, "err", err)
 			os.Exit(1)
 		}
-		if *mcpOn {
-			logger.Error("--web.mcp does not support --config.targets yet; turn one of them off")
-			os.Exit(1)
-		}
 	case *dsn != "":
 		specs = []targets.Target{{DSN: *dsn}}
 	default:
@@ -245,9 +241,11 @@ func main() {
 		{Address: "-/healthy", Text: "Health"},
 	}
 	apis := map[string]http.Handler{}
+	var mcpTargets []mcpserver.Target
 	for _, t := range watched {
 		t.queries.SetRegressionThresholds(*regressionMinCalls, *regressionFactor)
 		apis[t.name] = api.New(t.queries)
+		mcpTargets = append(mcpTargets, mcpserver.Target{Name: t.name, Queries: t.queries})
 	}
 	if *queryAPI {
 		if h, single := apis[""]; single {
@@ -261,7 +259,7 @@ func main() {
 			web.LandingLinks{Address: "api/v1/compare", Text: "Queries slower than a day ago (JSON)"})
 	}
 	if *mcpOn {
-		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(watched[0].queries, version.Version)))
+		mux.Handle("/mcp", mcpserver.Handler(mcpserver.New(mcpTargets, version.Version)))
 		logger.Info("serving MCP", "path", "/mcp")
 	}
 	landing, err := web.NewLandingPage(web.LandingConfig{
@@ -364,6 +362,7 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 		queries:    api.NewQueries(src, coll, timeout, logger),
 		collectors: []prometheus.Collector{coll, mods},
 	}
+	t.queries.SetTarget(spec.Name)
 	t.register(t.reg)
 	return t, nil
 }

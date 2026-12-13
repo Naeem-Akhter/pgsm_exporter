@@ -119,6 +119,8 @@ type Value struct {
 
 // Result is a comparison.
 type Result struct {
+	// Target is the server's name with --config.targets.
+	Target     string   `json:"target,omitempty" jsonschema:"the PostgreSQL server compared, when the exporter watches several"`
 	Mode       string   `json:"mode" jsonschema:"windows (time baseline) or values (two values of the compare-by key)"`
 	By         string   `json:"by,omitempty"`
 	Before     Window   `json:"before"`

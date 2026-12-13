@@ -24,6 +24,8 @@ const Scope = 50
 // advisors' findings: something to attach to a ticket or hand to an
 // assistant.
 type Report struct {
+	// Target is the server's name with --config.targets.
+	Target          string           `json:"target,omitempty" jsonschema:"the PostgreSQL server the report is about, when the exporter watches several"`
 	GeneratedAt     time.Time        `json:"generated_at"`
 	Version         string           `json:"pg_stat_monitor_version"`
 	Settings        Settings         `json:"settings"`
@@ -129,7 +131,11 @@ func (r Report) Markdown() string {
 	var b strings.Builder
 	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 
-	p("# pg_stat_monitor snapshot report\n\n")
+	p("# pg_stat_monitor snapshot report")
+	if r.Target != "" {
+		p(": %s", r.Target)
+	}
+	p("\n\n")
 	p("Generated %s by pgsm_exporter. pg_stat_monitor %s; ", r.GeneratedAt.Format(time.RFC3339), orNone(r.Version))
 	p("buckets of %gs × %d; plan capture %s, comment capture %s, normalized query text %s.\n\n",
 		r.Settings.BucketSeconds, r.Settings.MaxBuckets,
