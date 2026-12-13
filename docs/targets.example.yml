@@ -1,0 +1,13 @@
+# Servers for one pgsm_exporter to watch:  pgsm_exporter --config.targets=targets.yml
+# Each target needs a name (its "target" label value) and exactly one of
+# dsn_file, dsn_env or dsn. Use a role with pg_read_all_stats only.
+targets:
+  # The connection string in a file, e.g. a mounted Kubernetes Secret.
+  - name: orders
+    dsn_file: /run/secrets/orders-dsn
+  # The connection string in an environment variable of the exporter.
+  - name: billing
+    dsn_env: BILLING_DSN
+  # Inline, for local use only: anyone who can read this file sees it.
+  - name: dev
+    dsn: postgres://pgsm_exporter:pgsm_exporter@localhost:5432/postgres

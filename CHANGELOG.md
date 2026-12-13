@@ -8,6 +8,15 @@ of the public interface.
 ## Unreleased
 
 ### Added
+- Several servers from one exporter: `--config.targets` names servers in
+  a YAML file (`dsn_file`, `dsn_env` or `dsn` each), and every series of
+  a server gets a `target` label. `/metrics?target=<name>` serves one
+  target, and the query API takes `?target=`. Targets are gathered
+  concurrently, so a server that is down costs a scrape one
+  `--scrape.timeout`. `--web.mcp` is not available in this mode yet.
+- `--pgsm.refresh-interval` (1m): completed buckets are also read in the
+  background between scrapes, so a gap in scrapes no longer loses
+  buckets. `0` keeps reading only on scrape.
 - `/api/v1/compare?format=markdown` returns the comparison as a Markdown
   table, like `/api/v1/report` (#38).
 - `datname` and `username` filters on `/api/v1/compare` and the
@@ -40,6 +49,9 @@ of the public interface.
   a message on a value the exporter would reject.
 
 ### Changed
+- The mixin's `instanceLabels` default is `instance, target`, so alerts
+  judge each target of a multi-target exporter on its own. Without
+  `--config.targets` the rules give the same results as before.
 - Latency histogram `le` labels are now the exact decimal of
   pg_stat_monitor's range edges (`0.002445`, not
   `0.0024449999999999997`), so rules can select a bucket by its `le`.

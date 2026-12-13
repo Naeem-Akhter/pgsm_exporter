@@ -11,8 +11,9 @@
     // histograms, errors and plan changes exist only with pg_stat_monitor.
     querySource: 'pg_stat_monitor',
 
-    // Labels that identify one PostgreSQL instance in your setup.
-    instanceLabels: 'instance',
+    // Labels that identify one PostgreSQL instance in your setup. target
+    // is set by --config.targets and absent otherwise.
+    instanceLabels: 'instance, target',
 
     // Base URL of the runbooks.
     runbookURL: 'https://naeem-akhter.github.io/pgsm_exporter/runbooks/#',
