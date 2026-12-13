@@ -174,6 +174,10 @@ jobs:
       # --version exits 0 and proves the binary starts in the runtime image.
       - name: Smoke test
         run: docker run --rm pgsm_exporter:ci --version
+      - name: Check the compose files
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.multi-target.yaml config --quiet
 
   # Builds the release artifacts without publishing, so a broken
   # .goreleaser.yaml or packaging file fails CI before a tag is pushed.
@@ -222,6 +226,8 @@ jobs:
           chart=deploy/helm/pgsm-exporter
           helm lint "$chart" -f "$chart/ci/full-values.yaml"
           helm template t "$chart" -f "$chart/ci/full-values.yaml" > full.yaml
+          echo '---' >> full.yaml
+          helm template t "$chart" -f "$chart/ci/targets-values.yaml" >> full.yaml
           docker run --rm -v "$PWD":/w ghcr.io/yannh/kubeconform:v0.7.0 -strict -summary \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
@@ -247,4 +253,21 @@ jobs:
           grep -q '^pg_up 1' metrics.txt
           grep -q '^pg_stat_monitor_installed 1' metrics.txt
           grep -q '^pgsm_exporter_module_available{module="wait_sampling"} 1' metrics.txt
+      # The same database twice and one that does not exist: each target
+      # must be read, and judged, on its own.
+      - name: Upgrade to several targets and scrape
+        run: |
+          kubectl create secret generic gone-dsn --from-literal=uri='postgres://x:x@gone:5432/x'
+          helm upgrade pgsm deploy/helm/pgsm-exporter --wait --timeout 3m \
+            --set targets[0].name=a --set targets[0].existingSecret=pgsm-dsn \
+            --set targets[1].name=b --set targets[1].existingSecret=pgsm-dsn \
+            --set targets[2].name=gone --set targets[2].existingSecret=gone-dsn --set targets[2].dsnKey=uri \
+            --set image.repository=pgsm_exporter --set image.tag=ci --set image.pullPolicy=Never
+          kubectl port-forward svc/pgsm-pgsm-exporter 9189:9188 &
+          sleep 5
+          curl -s localhost:9189/metrics > metrics.txt
+          grep -E '^pg_(up|stat_monitor_installed)' metrics.txt
+          grep -q '^pg_up{target="a"} 1' metrics.txt
+          grep -q '^pg_up{target="b"} 1' metrics.txt
+          grep -q '^pg_up{target="gone"} 0' metrics.txt
 

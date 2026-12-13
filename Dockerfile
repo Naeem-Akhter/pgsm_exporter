@@ -1,7 +1,9 @@
 # Multi-stage build: compile in the full Go image, ship only the binary.
 
 # --- build stage ------------------------------------------------------
-FROM golang:1.27 AS build
+# The full version, at least the one in go.mod: with a floating tag, a
+# machine that cached an older patch release fails the build.
+FROM golang:1.27.5 AS build
 WORKDIR /src
 
 # Download modules in their own layer, so editing source code does not

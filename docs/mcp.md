@@ -11,7 +11,7 @@ It is off by default.
 
 ## Tools
 
-All five tools are read-only and annotated as such. They answer from
+All tools are read-only and annotated as such. They answer from
 the exporter's in-memory totals and from pg_stat_monitor; none runs SQL
 the client chooses.
 
@@ -33,6 +33,21 @@ percentiles. The server's instructions tell it so.
 Errors are tool errors the assistant can read, such as an unknown
 `queryid` ("not in pg_stat_monitor's retained buckets…") or PostgreSQL
 being down.
+
+## Several servers
+
+When the exporter watches several servers
+([`--config.targets`](configuration.md#several-servers-from-one-exporter)),
+there is a sixth tool, `list_targets`: each server's name, pg_stat_monitor
+version, tracked queries, total calls and execution time, and newest
+bucket read. The other five tools then require a `target`, and their
+schemas list the valid names, so an assistant cannot ask about a server
+that does not exist or forget to choose one. Reports and comparisons name
+the server they are about.
+
+One connection to `/mcp` therefore covers every server the exporter
+watches, and gives access to all of them: run separate exporters if
+different people may see different servers.
 
 ## Connecting
 

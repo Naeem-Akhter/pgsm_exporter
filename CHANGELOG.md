@@ -13,7 +13,18 @@ of the public interface.
   a server gets a `target` label. `/metrics?target=<name>` serves one
   target, and the query API takes `?target=`. Targets are gathered
   concurrently, so a server that is down costs a scrape one
-  `--scrape.timeout`. `--web.mcp` is not available in this mode yet.
+  `--scrape.timeout`.
+- MCP with several servers: `--web.mcp` now works with
+  `--config.targets`. A `list_targets` tool lists the servers, the other
+  tools require a `target`, and reports and comparisons (JSON `target`,
+  Markdown title) name the server they are about.
+- Helm chart 0.5.0: `targets` lists several servers, each with its DSN in
+  an existing Secret. The Kubernetes docs show how to watch every
+  instance of a CloudNativePG cluster, replicas included.
+- Dashboard: a Target list to show one server, some or all; legends and
+  links name the target.
+- `compose.multi-target.yaml`: the demo with PostgreSQL 18 and 14, both
+  watched by one exporter.
 - `--pgsm.refresh-interval` (1m): completed buckets are also read in the
   background between scrapes, so a gap in scrapes no longer loses
   buckets. `0` keeps reading only on scrape.

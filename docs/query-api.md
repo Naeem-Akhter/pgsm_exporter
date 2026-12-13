@@ -17,6 +17,10 @@ JSON, next to `/metrics`, behind the same TLS and basic auth.
 :   The [snapshot report](advisors.md) with advisor findings, as JSON
     or, with `?format=markdown`, Markdown.
 
+With [several servers](configuration.md#several-servers-from-one-exporter)
+every request also needs `?target=<name>`; without it the answer is 400,
+and for an unknown name 404, both listing the names.
+
 ```bash
 curl -s localhost:9188/api/v1/queries/-5191732810777595558
 ```

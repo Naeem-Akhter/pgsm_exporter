@@ -503,8 +503,8 @@ Thresholds and details: [Advisors and snapshot report](https://naeem-akhter.gith
 With `--web.mcp`, the exporter also serves the same data over the
 [Model Context Protocol](https://modelcontextprotocol.io) on `/mcp`, so
 an assistant such as Claude, Copilot or Cursor can answer "what got slow
-in the last hour, and why?" from your database's own statistics. Five
-read-only tools:
+in the last hour, and why?" from your database's own statistics. The
+tools are read-only:
 
 | Tool | Answers |
 |---|---|
@@ -513,6 +513,7 @@ read-only tools:
 | `get_query` | SQL text, plan, relations, users and applications behind a `queryid` |
 | `snapshot_report` | The [snapshot report](#advisors-and-snapshot-report) with advisor findings |
 | `compare_windows` | [What got slower](#what-got-slower-and-why) than a day ago or than the previous release, and the likely cause |
+| `list_targets` | With `--config.targets`: the servers watched, and where the execution time goes; the other tools then take a `target` |
 
 ```bash
 claude mcp add --transport http pgsm http://localhost:9188/mcp
@@ -703,6 +704,7 @@ snap/                    snapcraft.yaml, configure hook and service wrapper
 go test -race ./...                      # unit tests, no database needed
 go test -race -tags integration ./...    # integration tests, needs Docker
 docker compose up -d postgres            # just the database, on localhost:5432
+docker compose -f compose.yaml -f compose.multi-target.yaml up -d --build  # demo with PostgreSQL 18 and 14
 ```
 
 To build the release artifacts locally (into `dist/`):

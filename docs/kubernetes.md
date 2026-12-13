@@ -22,6 +22,7 @@ helm install pgsm pgsm_exporter/deploy/helm/pgsm-exporter \
 |---|---|---|
 | `database.existingSecret` / `database.dsnKey` | `""` / `dsn` | Secret and key holding the DSN (recommended) |
 | `database.dsn` | `""` | DSN in plain values; the chart creates a Secret. Avoid in Git. |
+| `targets` | `[]` | [Several servers](#several-servers) from one exporter, instead of `database` (exporter 0.8.0 or later) |
 | `config.*` | see `values.yaml` | `topN`, `histogramTopN`, `errorsTopN`, `rankHalfLife`, `groupBy`, `queryAPI`, `mcp`, `scrapeTimeout` |
 | `modules.activity`, `modules.waitSampling`, `modules.pgStatStatements`, `modules.health` | `false` | [Optional modules](modules.md) |
 | `customQueries` | `{}` | [Custom SQL](modules.md#custom) in the module's YAML format; stored in a ConfigMap and enables `--collector.custom` |
@@ -35,10 +36,26 @@ capabilities and no service-account token. Liveness checks the process
 only (`/-/healthy`): a database outage shows as `pg_up 0` and does not
 restart the exporter.
 
-**One exporter per PostgreSQL instance.** pg_stat_monitor keeps its
-statistics in each server's shared memory, so a primary and its replicas
-each have their own. Point the DSN at one instance; to watch a replica's
-read queries too, install a second release with that replica's address.
+### Several servers
+
+pg_stat_monitor keeps its statistics in each server's shared memory, so
+a primary and its replicas each have their own, and each needs to be
+read. List them under `targets` and one exporter watches them all:
+
+```yaml
+# values.yaml
+targets:
+  - {name: orders, existingSecret: orders-dsn}                # key "dsn"
+  - {name: billing, existingSecret: billing-dsn, dsnKey: uri}
+```
+
+The chart mounts each Secret as a file and writes a targets file that
+holds only names and paths. Every series of a server gets a
+`target="<name>"` label; see
+[Several servers from one exporter](configuration.md#several-servers-from-one-exporter).
+The exporter reads the DSNs at startup, so restart it after changing a
+Secret. Keep `replicaCount: 1`: a second replica would export every
+server twice.
 
 ## CloudNativePG
 
@@ -86,6 +103,47 @@ kubectl create secret generic pgsm-dsn \
 `postInitSQL` runs in the `postgres` database, which is where the
 exporter connects in this example; create the extension in whichever
 database the DSN names.
+
+### The primary and its replicas
+
+`app-db-rw` follows the primary, so after a failover it leads to another
+server with its own statistics, and the replicas' read queries are never
+seen. To watch every instance, give each one a Service that selects it by
+the operator's `cnpg.io/instanceName` label, and make each a target:
+
+```yaml
+# One per instance: app-db-1, app-db-2, app-db-3.
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-db-1-direct
+spec:
+  selector:
+    cnpg.io/cluster: app-db
+    cnpg.io/instanceName: app-db-1
+  ports:
+    - {name: postgres, port: 5432}
+```
+
+```bash
+for i in 1 2 3; do
+  kubectl create secret generic "pgsm-app-db-$i" \
+    --from-literal=dsn="postgres://pgsm_exporter:<password>@app-db-$i-direct:5432/postgres?sslmode=require"
+done
+```
+
+```yaml
+# values.yaml
+targets:
+  - {name: app-db-1, existingSecret: pgsm-app-db-1}
+  - {name: app-db-2, existingSecret: pgsm-app-db-2}
+  - {name: app-db-3, existingSecret: pgsm-app-db-3}
+```
+
+The role and the extension replicate from the primary, so nothing needs
+creating on a replica. CloudNativePG gives a replacement instance a new
+number (`app-db-4`), so after one is replaced, update the list: the old
+name reports `pg_up{target="app-db-1"} 0`, which fires `PgsmExporterPostgresDown`.
 
 ## Percona Operator for PostgreSQL
 

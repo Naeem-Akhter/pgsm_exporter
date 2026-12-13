@@ -71,13 +71,25 @@ never served.
   pg_stat_monitor bucket. A pull-only `/probe` endpoint, as
   postgres_exporter has, could not promise that: pgsm_exporter keeps
   running totals and must see every completed bucket once.
-- **Query API:** `/api/v1/*` needs `?target=<name>`. `--web.mcp` is not
-  available with `--config.targets` yet.
+- **Query API and MCP:** `/api/v1/*` needs `?target=<name>`. With
+  `--web.mcp`, a `list_targets` tool lists the servers and the other
+  tools take a `target`; see [MCP](mcp.md#several-servers).
 - **Same settings everywhere:** flags such as `--pgsm.top-n` and the
   `--collector.*` modules apply to every target.
 
 The mixin's alerts group by `instance` and `target` (`instanceLabels`),
 so each target is judged on its own.
+The Grafana dashboard has a Target list to show one server, some or all.
+
+On Kubernetes the Helm chart writes the file from its `targets` value;
+see [Kubernetes](kubernetes.md#several-servers).
+
+To try it, the demo stack has an overlay that watches PostgreSQL 18 and
+14 from one exporter:
+
+```bash
+docker compose -f compose.yaml -f compose.multi-target.yaml up -d --build
+```
 
 ## TLS and basic auth
 

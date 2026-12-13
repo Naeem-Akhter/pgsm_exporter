@@ -5,9 +5,9 @@
          "icon": "info",
          "targetBlank": true,
          "title": "What got slower than a day ago, and why",
-         "tooltip": "The exporter's query comparison: the last hour against the same hour a day earlier, with the likely cause",
+         "tooltip": "The exporter's query comparison: the last hour against the same hour a day earlier, with the likely cause. With several targets, choose one in the Target list first",
          "type": "link",
-         "url": "${exporter_url}/api/v1/compare?format=markdown"
+         "url": "${exporter_url}/api/v1/compare?format=markdown&target=${target}"
       }
    ],
    "panels": [
@@ -69,7 +69,7 @@
                "fields": "",
                "values": false
             },
-            "textMode": "value"
+            "textMode": "auto"
          },
          "targets": [
             {
@@ -77,9 +77,9 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "pg_up",
+               "expr": "pg_up{target=~\"$target\"}",
                "instant": true,
-               "legendFormat": "",
+               "legendFormat": "{{target}}",
                "refId": "A"
             }
          ],
@@ -136,9 +136,9 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "pg_stat_monitor_info",
+               "expr": "pg_stat_monitor_info{target=~\"$target\"}",
                "instant": true,
-               "legendFormat": "{{version}}",
+               "legendFormat": "{{version}} {{target}}",
                "refId": "A"
             }
          ],
@@ -187,7 +187,7 @@
                "fields": "",
                "values": false
             },
-            "textMode": "value"
+            "textMode": "auto"
          },
          "targets": [
             {
@@ -195,9 +195,9 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "pg_stat_monitor_tracked_queries",
+               "expr": "pg_stat_monitor_tracked_queries{target=~\"$target\"}",
                "instant": true,
-               "legendFormat": "",
+               "legendFormat": "{{target}}",
                "refId": "A"
             }
          ],
@@ -254,7 +254,7 @@
                "fields": "",
                "values": false
             },
-            "textMode": "value"
+            "textMode": "auto"
          },
          "targets": [
             {
@@ -262,9 +262,9 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "time() - pg_stat_monitor_last_bucket_timestamp_seconds",
+               "expr": "time() - pg_stat_monitor_last_bucket_timestamp_seconds{target=~\"$target\"}",
                "instant": true,
-               "legendFormat": "",
+               "legendFormat": "{{target}}",
                "refId": "A"
             }
          ],
@@ -317,7 +317,7 @@
                "fields": "",
                "values": false
             },
-            "textMode": "value"
+            "textMode": "auto"
          },
          "targets": [
             {
@@ -325,9 +325,9 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "sum(increase(pgsm_exporter_scrape_errors_total[1h]))",
+               "expr": "sum by (target) (increase(pgsm_exporter_scrape_errors_total{target=~\"$target\"}[1h]))",
                "instant": true,
-               "legendFormat": "",
+               "legendFormat": "{{target}}",
                "refId": "A"
             }
          ],
@@ -380,7 +380,7 @@
                "fields": "",
                "values": false
             },
-            "textMode": "value"
+            "textMode": "auto"
          },
          "targets": [
             {
@@ -388,9 +388,9 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "sum(increase(pgsm_exporter_missed_buckets_total[24h]))",
+               "expr": "sum by (target) (increase(pgsm_exporter_missed_buckets_total{target=~\"$target\"}[24h]))",
                "instant": true,
-               "legendFormat": "",
+               "legendFormat": "{{target}}",
                "refId": "A"
             }
          ],
@@ -413,7 +413,7 @@
                   {
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
-                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}?target=${__field.labels.target}"
                   }
                ],
                "unit": "s"
@@ -450,8 +450,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))",
-               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "expr": "topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}}) {{target}}",
                "refId": "A"
             }
          ],
@@ -474,7 +474,7 @@
                   {
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
-                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}?target=${__field.labels.target}"
                   }
                ],
                "unit": "ops"
@@ -511,8 +511,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "topk(10, rate(pg_stat_monitor_query_calls_total[5m]))",
-               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "expr": "topk(10, rate(pg_stat_monitor_query_calls_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}}) {{target}}",
                "refId": "A"
             }
          ],
@@ -535,12 +535,12 @@
                   {
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
-                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}?target=${__field.labels.target}"
                   },
                   {
                      "targetBlank": true,
                      "title": "What got slower in ${__field.labels.datname} than a day ago, and why",
-                     "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}"
+                     "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}&target=${__field.labels.target}"
                   }
                ],
                "unit": "s"
@@ -577,8 +577,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]) / rate(pg_stat_monitor_query_calls_total[5m]))",
-               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "expr": "topk(10, rate(pg_stat_monitor_query_exec_time_seconds_total{target=~\"$target\"}[5m]) / rate(pg_stat_monitor_query_calls_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}}) {{target}}",
                "refId": "A"
             }
          ],
@@ -631,8 +631,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "sum(rate(pg_stat_monitor_query_shared_blks_hit_total[5m])) / (sum(rate(pg_stat_monitor_query_shared_blks_hit_total[5m])) + sum(rate(pg_stat_monitor_query_shared_blks_read_total[5m])))",
-               "legendFormat": "hit ratio",
+               "expr": "sum by (target) (rate(pg_stat_monitor_query_shared_blks_hit_total{target=~\"$target\"}[5m])) / (sum by (target) (rate(pg_stat_monitor_query_shared_blks_hit_total{target=~\"$target\"}[5m])) + sum by (target) (rate(pg_stat_monitor_query_shared_blks_read_total{target=~\"$target\"}[5m])))",
+               "legendFormat": "hit ratio {{target}}",
                "refId": "A"
             }
          ],
@@ -655,12 +655,12 @@
                   {
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
-                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}?target=${__field.labels.target}"
                   },
                   {
                      "targetBlank": true,
                      "title": "What got slower in ${__field.labels.datname} than a day ago, and why",
-                     "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}"
+                     "url": "${exporter_url}/api/v1/compare?format=markdown&datname=${__field.labels.datname}&target=${__field.labels.target}"
                   }
                ],
                "unit": "s"
@@ -697,8 +697,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "topk(10, histogram_quantile(0.99, sum by (datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]))))",
-               "legendFormat": "{{queryid}} ({{username}}@{{datname}})",
+               "expr": "topk(10, histogram_quantile(0.99, sum by (target, datname, username, queryid, le) (rate(pg_stat_monitor_query_latency_seconds_bucket{target=~\"$target\"}[5m]))))",
+               "legendFormat": "{{queryid}} ({{username}}@{{datname}}) {{target}}",
                "refId": "A"
             }
          ],
@@ -751,7 +751,7 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "histogram_quantile(0.5, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]) and on (datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))))",
+               "expr": "histogram_quantile(0.5, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket{target=~\"$target\"}[5m]) and on (target, datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total{target=~\"$target\"}[5m]))))",
                "legendFormat": "p50",
                "refId": "A"
             },
@@ -760,7 +760,7 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "histogram_quantile(0.95, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]) and on (datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))))",
+               "expr": "histogram_quantile(0.95, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket{target=~\"$target\"}[5m]) and on (target, datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total{target=~\"$target\"}[5m]))))",
                "legendFormat": "p95",
                "refId": "B"
             },
@@ -769,7 +769,7 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "histogram_quantile(0.99, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket[5m]) and on (datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total[5m]))))",
+               "expr": "histogram_quantile(0.99, sum by (le) (rate(pg_stat_monitor_query_latency_seconds_bucket{target=~\"$target\"}[5m]) and on (target, datname, username, queryid) topk(1, rate(pg_stat_monitor_query_exec_time_seconds_total{target=~\"$target\"}[5m]))))",
                "legendFormat": "p99",
                "refId": "C"
             }
@@ -823,8 +823,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "sum by (sqlcode) (rate(pg_stat_monitor_errors_total[5m]))",
-               "legendFormat": "{{sqlcode}}",
+               "expr": "sum by (target, sqlcode) (rate(pg_stat_monitor_errors_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{sqlcode}} {{target}}",
                "refId": "A"
             }
          ],
@@ -847,7 +847,7 @@
                   {
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.queryid}",
-                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}"
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.queryid}?target=${__field.labels.target}"
                   }
                ],
                "unit": "ops"
@@ -884,8 +884,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "topk(10, rate(pg_stat_monitor_query_errors_total[5m]))",
-               "legendFormat": "{{queryid}} {{sqlcode}} ({{username}}@{{datname}})",
+               "expr": "topk(10, rate(pg_stat_monitor_query_errors_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{queryid}} {{sqlcode}} ({{username}}@{{datname}}) {{target}}",
                "refId": "A"
             }
          ],
@@ -938,8 +938,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "pgsm_exporter_last_scrape_duration_seconds",
-               "legendFormat": "duration",
+               "expr": "pgsm_exporter_last_scrape_duration_seconds{target=~\"$target\"}",
+               "legendFormat": "duration {{target}}",
                "refId": "A"
             }
          ],
@@ -992,8 +992,8 @@
                   "type": "prometheus",
                   "uid": "prometheus"
                },
-               "expr": "sum by (stage) (rate(pgsm_exporter_scrape_errors_total[5m]))",
-               "legendFormat": "{{stage}}",
+               "expr": "sum by (target, stage) (rate(pgsm_exporter_scrape_errors_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{stage}} {{target}}",
                "refId": "A"
             }
          ],
@@ -1037,8 +1037,8 @@
          },
          "targets": [
             {
-               "expr": "sum by (event_type) (rate(pg_wait_sampling_seconds_total[5m]))",
-               "legendFormat": "{{event_type}}",
+               "expr": "sum by (target, event_type) (rate(pg_wait_sampling_seconds_total{target=~\"$target\"}[5m]))",
+               "legendFormat": "{{event_type}} {{target}}",
                "refId": "A"
             }
          ],
@@ -1058,7 +1058,7 @@
                   {
                      "targetBlank": true,
                      "title": "Show SQL and plan for queryid ${__field.labels.blocking_queryid}",
-                     "url": "${exporter_url}/api/v1/queries/${__field.labels.blocking_queryid}"
+                     "url": "${exporter_url}/api/v1/queries/${__field.labels.blocking_queryid}?target=${__field.labels.target}"
                   }
                ],
                "unit": "short"
@@ -1080,8 +1080,8 @@
          },
          "targets": [
             {
-               "expr": "sum by (blocking_queryid, blocking_state) (pg_locks_blocked_sessions)",
-               "legendFormat": "{{blocking_queryid}} ({{blocking_state}})",
+               "expr": "sum by (target, blocking_queryid, blocking_state) (pg_locks_blocked_sessions{target=~\"$target\"})",
+               "legendFormat": "{{blocking_queryid}} ({{blocking_state}}) {{target}}",
                "refId": "A"
             }
          ],
@@ -1273,6 +1273,30 @@
             "name": "datasource",
             "query": "prometheus",
             "type": "datasource"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "text": "All",
+               "value": "$__all"
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${datasource}"
+            },
+            "definition": "label_values(pg_up, target)",
+            "description": "Servers of a multi-target exporter (--config.targets). Empty with a single server.",
+            "includeAll": true,
+            "label": "Target",
+            "multi": true,
+            "name": "target",
+            "query": {
+               "query": "label_values(pg_up, target)",
+               "refId": "target"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
          },
          {
             "current": {

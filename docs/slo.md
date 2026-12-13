@@ -89,8 +89,8 @@ when any SLO's selector stops matching.
 | `description` | | Shown in the Sloth and Pyrra specs |
 
 The SLI sums every series the selector matches, across instances and
-databases, so one SLO covers a workload wherever it runs. Add `instance`
-or `datname` to the selector to narrow it.
+databases, so one SLO covers a workload wherever it runs. Add `instance`,
+`target` or `datname` to the selector to narrow it.
 
 ## The threshold must be a histogram edge
 
