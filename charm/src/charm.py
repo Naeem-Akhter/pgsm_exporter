@@ -20,6 +20,11 @@ SERVICE = "pgsm-exporter"
 PORT = 9188
 BINARY = "/pgsm_exporter"
 # Optional modules the exporter accepts as --collector.<name>.
+# What --pgsm.compare-by accepts: application_name, or comment.<key> with
+# a label-like key that is not reserved (__*) and not per-request.
+COMPARE_BY = re.compile(
+    r"application_name|comment\.(?!__|traceparent$|tracestate$)[A-Za-z_][A-Za-z0-9_]*"
+)
 MODULES = ("activity", "wait_sampling", "pg_stat_statements", "health")
 # The exporter needs to read every role's statistics, and nothing more.
 STATS_ROLE = "pg_read_all_stats"
@@ -124,6 +129,15 @@ class PgsmExporterCharm(ops.CharmBase):
         group_by = str(self.config.get("group-by", "")).strip()
         if group_by:
             env["PGSM_EXPORTER_GROUP_BY"] = group_by
+        compare_by = str(self.config.get("compare-by", "")).strip()
+        if compare_by:
+            # Checked here so a typo blocks the unit instead of crash-looping
+            # the exporter, which rejects the same values.
+            if not COMPARE_BY.fullmatch(compare_by):
+                raise ConfigError(
+                    "compare-by must be application_name or comment.<key>, e.g. comment.release"
+                )
+            env["PGSM_EXPORTER_COMPARE_BY"] = compare_by
         return {
             "summary": "pgsm_exporter",
             "services": {

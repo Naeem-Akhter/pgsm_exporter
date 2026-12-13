@@ -97,9 +97,36 @@ def test_group_by_is_passed_in_the_environment():
     )
 
 
+def test_compare_by_is_passed_in_the_environment():
+    secret = dsn_secret()
+    out = run(
+        testing.State(
+            containers={container()},
+            secrets={secret},
+            config={"dsn-secret": secret.id, "compare-by": "comment.release"},
+        )
+    )
+    assert out.unit_status == ops.ActiveStatus()
+    assert service(out)["environment"]["PGSM_EXPORTER_COMPARE_BY"] == "comment.release"
+
+
+def test_compare_by_unset_leaves_the_environment_alone():
+    secret = dsn_secret()
+    out = run(
+        testing.State(containers={container()}, secrets={secret}, config={"dsn-secret": secret.id})
+    )
+    assert "PGSM_EXPORTER_COMPARE_BY" not in service(out)["environment"]
+
+
+BAD_COMPARE_BY = "compare-by must be application_name or comment.<key>, e.g. comment.release"
+
+
 @pytest.mark.parametrize(
     ("config", "secret_kw", "status"),
     [
+        ({"compare-by": "release"}, {}, BAD_COMPARE_BY),
+        ({"compare-by": "comment.traceparent"}, {}, BAD_COMPARE_BY),
+        ({"compare-by": "comment.route,comment.release"}, {}, BAD_COMPARE_BY),
         ({"collectors": "health,locks"}, {}, "unknown collectors: locks"),
         ({"top-n": 0}, {}, "top-n must be at least 1"),
         ({}, {"dsn": ""}, 'dsn-secret has no "dsn" key'),

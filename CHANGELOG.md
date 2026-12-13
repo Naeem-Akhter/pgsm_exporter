@@ -35,6 +35,9 @@ of the public interface.
   SLOs. It adds one series per histogram range to each workload group.
 - Dashboard: a collapsed "Latency SLOs" row with error budget remaining,
   burn rate and good ratio per SLO.
+- Charm: `compare-by` option (`--pgsm.compare-by`), so a Juju
+  deployment can compare queries between releases. The charm blocks with
+  a message on a value the exporter would reject.
 
 ### Changed
 - Latency histogram `le` labels are now the exact decimal of
@@ -43,6 +46,11 @@ of the public interface.
   Affected `le` values start new series once, after the upgrade;
   `histogram_quantile` over a window that spans the upgrade can be off
   for that window.
+
+### Security
+- Build with Go 1.27.5 and golang.org/x/net 0.64.0, which fix
+  vulnerabilities govulncheck found in `net/http`, `encoding/json` and
+  `mime/multipart`.
 
 ## v0.7.0 (2026-12-05)
 
