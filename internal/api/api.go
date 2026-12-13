@@ -98,7 +98,9 @@ func (q *Queries) Compare(p CompareParams) (compare.Result, error) {
 		}
 		cmpn.Rows = rows
 	}
-	return compare.Analyze(cmpn, p.Options), nil
+	res := compare.Analyze(cmpn, p.Options)
+	res.Target = q.target
+	return res, nil
 }
 
 // CompareValuesHeld lists the values of --pgsm.compare-by the exporter
@@ -140,6 +142,8 @@ type Queries struct {
 	// regression holds the thresholds the snapshot report uses to find
 	// regressed queries; zero fields take compare's defaults.
 	regression compare.Options
+	// target names the server in reports; "" for a single one.
+	target string
 }
 
 // NewQueries returns a Queries. Each lookup may spend at most timeout in
@@ -156,6 +160,13 @@ func (q *Queries) SetRegressionThresholds(minCalls int64, factor float64) {
 	q.regression.MinCalls, q.regression.Factor = minCalls, factor
 }
 
+// SetTarget names the server, as in --config.targets, so the report and
+// comparisons say which one they are about. Call it before serving.
+func (q *Queries) SetTarget(name string) { q.target = name }
+
+// Summary returns the tracker's state without any queries.
+func (q *Queries) Summary() collector.Snapshot { return q.tracker.Snapshot(0) }
+
 // Top returns the n tracked queries with the most load, ranked like the
 // metrics.
 func (q *Queries) Top(n int) []collector.TrackedQuery { return q.tracker.TopQueries(n) }
@@ -169,6 +180,7 @@ func (q *Queries) Top(n int) []collector.TrackedQuery { return q.tracker.TopQuer
 // queries that got slower.
 func (q *Queries) Report(ctx context.Context) advisor.Report {
 	rep := advisor.Build(ctx, q.tracker.Snapshot(advisor.Scope), q, time.Now())
+	rep.Target = q.target
 	res, err := q.Compare(CompareParams{Options: q.regression})
 	var notCovered collector.NotCoveredError
 	if errors.As(err, &notCovered) {

@@ -10,10 +10,14 @@ import (
 // Markdown renders the result for a person or an AI assistant.
 func (r Result) Markdown() string {
 	var b strings.Builder
+	on := ""
+	if r.Target != "" {
+		on = " on " + r.Target
+	}
 	if r.Mode == "values" {
-		fmt.Fprintf(&b, "## Queries in %s %q compared with %q\n\n", r.By, r.After.Value, r.Before.Value)
+		fmt.Fprintf(&b, "## Queries%s in %s %q compared with %q\n\n", on, r.By, r.After.Value, r.Before.Value)
 	} else {
-		fmt.Fprintf(&b, "## Queries in %s compared with %s\n\n", span(r.After), span(r.Before))
+		fmt.Fprintf(&b, "## Queries%s in %s compared with %s\n\n", on, span(r.After), span(r.Before))
 	}
 	fmt.Fprintf(&b, "%d regressed, %d new, %d improved, %d gone (at least %d calls per window, a change of %sx or more).\n\n",
 		r.Counts.Regressed, r.Counts.New, r.Counts.Improved, r.Counts.Gone, r.Thresholds.MinCalls,

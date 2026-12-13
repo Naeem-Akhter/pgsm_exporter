@@ -16,6 +16,14 @@ database:
   # Secret. Keep real credentials out of values files in Git.
   dsn: ""
 
+# Several servers from one exporter (--config.targets, exporter 0.8.0 or
+# later), instead of database above. Each server's series get a
+# target="<name>" label. Each DSN comes from an existing Secret, e.g.
+#   targets:
+#     - {name: orders, existingSecret: orders-dsn}              # key "dsn"
+#     - {name: billing, existingSecret: billing-app, dsnKey: uri}
+targets: []
+
 # Exporter flags (see the configuration docs).
 config:
   topN: 50

@@ -1,0 +1,6 @@
+# Used by CI to render the chart with several targets.
+targets:
+  - {name: orders, existingSecret: orders-dsn}
+  - {name: billing, existingSecret: billing-app, dsnKey: uri}
+config:
+  mcp: true

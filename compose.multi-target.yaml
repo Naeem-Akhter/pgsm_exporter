@@ -1,0 +1,67 @@
+# Adds a second server to the demo, PostgreSQL 14 next to 18, both
+# watched by the one exporter (--config.targets). Choose a server in the
+# dashboard's Target list.
+#
+#   docker compose -f compose.yaml -f compose.multi-target.yaml up -d --build
+services:
+  postgres14:
+    build:
+      context: docker/postgres
+      args: {PG_MAJOR: "14"}
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_monitor,pg_wait_sampling,pg_stat_statements
+      - -c
+      - pg_stat_monitor.pgsm_enable_query_plan=on
+      - -c
+      - pg_stat_monitor.pgsm_normalized_query=on
+      - -c
+      - pg_stat_monitor.pgsm_extract_comments=on
+      # The same histogram as the PostgreSQL 18 server, so the /checkout
+      # SLO, which selects one range edge, holds for both.
+      - -c
+      - pg_stat_monitor.pgsm_histogram_max=10000
+      - -c
+      - pg_stat_monitor.pgsm_histogram_buckets=50
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+
+  # The same queries as the main workload, at a quarter of its rate.
+  workload14:
+    image: postgres:18
+    init: true
+    stop_signal: SIGTERM
+    environment:
+      PGHOST: postgres14
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    volumes:
+      - ./docker/workload:/workload:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        pgbench -i -q
+        while true; do
+          pgbench -n -c 1 -R 5 -T 600 -D checkout_sleep=0.1 \
+            -b tpcb-like@10 -b select-only@10 \
+            -f /workload/report.sql@2 -f /workload/slow.sql@1 -f /workload/search.sql@2
+        done
+    depends_on:
+      postgres14:
+        condition: service_healthy
+
+  exporter:
+    environment:
+      PGSM_EXPORTER_DSN: !reset null # the targets file replaces it
+      PGSM_EXPORTER_TARGETS: /etc/pgsm-exporter/targets.yml
+    volumes:
+      - ./docker/targets.yml:/etc/pgsm-exporter/targets.yml:ro
+    depends_on:
+      postgres14:
+        condition: service_healthy

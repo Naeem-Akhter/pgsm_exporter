@@ -1,0 +1,16 @@
+{{- if .Values.targets }}
+# Names and file paths only; the DSNs stay in their Secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pgsm-exporter.fullname" . }}-targets
+  labels:
+    {{- include "pgsm-exporter.labels" . | nindent 4 }}
+data:
+  targets.yml: |
+    targets:
+      {{- range $i, $t := .Values.targets }}
+      - name: {{ required (printf "targets[%d].name is required" $i) $t.name | quote }}
+        dsn_file: /etc/pgsm-exporter/dsn/{{ $i }}/dsn
+      {{- end }}
+{{- end }}

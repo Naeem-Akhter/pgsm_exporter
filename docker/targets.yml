@@ -1,0 +1,7 @@
+# The servers of compose.multi-target.yaml. The credentials are the
+# demo's throwaway ones; use dsn_file or dsn_env for real servers.
+targets:
+  - name: pg18
+    dsn: postgres://pgsm_exporter:pgsm_exporter@postgres:5432/postgres
+  - name: pg14
+    dsn: postgres://pgsm_exporter:pgsm_exporter@postgres14:5432/postgres

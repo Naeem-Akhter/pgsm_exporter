@@ -44,7 +44,7 @@ func TestCompareWindowsTool(t *testing.T) {
 	tr := &comparer{}
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
-	if _, err := New(api.NewQueries(&fakeLookup{}, tr, time.Second, quiet), "test").Connect(ctx, st, nil); err != nil {
+	if _, err := New([]Target{{Queries: api.NewQueries(&fakeLookup{}, tr, time.Second, quiet)}}, "test").Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)

@@ -18,7 +18,10 @@ spec:
         {{- if .Values.customQueries }}
         checksum/custom-queries: {{ toYaml .Values.customQueries | sha256sum }}
         {{- end }}
-        {{- if not .Values.database.existingSecret }}
+        {{- if .Values.targets }}
+        # The exporter reads its targets at startup only.
+        checksum/targets: {{ toYaml .Values.targets | sha256sum }}
+        {{- else if not .Values.database.existingSecret }}
         # Restart when the chart-managed DSN changes.
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- end }}
@@ -40,6 +43,9 @@ spec:
           image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
+            {{- if .Values.targets }}
+            - --config.targets=/etc/pgsm-exporter/targets/targets.yml
+            {{- end }}
             - --pgsm.top-n={{ .Values.config.topN }}
             - --pgsm.histogram-top-n={{ .Values.config.histogramTopN }}
             - --pgsm.errors-top-n={{ .Values.config.errorsTopN }}
@@ -82,15 +88,19 @@ spec:
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
+          {{- if or .Values.extraEnv (not .Values.targets) }}
           env:
+            {{- if not .Values.targets }}
             - name: PGSM_EXPORTER_DSN
               valueFrom:
                 secretKeyRef:
                   name: {{ include "pgsm-exporter.secretName" . }}
                   key: {{ .Values.database.dsnKey }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- end }}
           ports:
             - name: metrics
               containerPort: 9188
@@ -106,8 +116,18 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.webConfigSecret .Values.customQueries }}
+          {{- if or .Values.webConfigSecret .Values.customQueries .Values.targets }}
           volumeMounts:
+            {{- if .Values.targets }}
+            - name: targets
+              mountPath: /etc/pgsm-exporter/targets
+              readOnly: true
+            {{- end }}
+            {{- range $i, $t := .Values.targets }}
+            - name: dsn-{{ $i }}
+              mountPath: /etc/pgsm-exporter/dsn/{{ $i }}
+              readOnly: true
+            {{- end }}
             {{- if .Values.webConfigSecret }}
             - name: web-config
               mountPath: /etc/pgsm-exporter/web
@@ -119,8 +139,19 @@ spec:
               readOnly: true
             {{- end }}
           {{- end }}
-      {{- if or .Values.webConfigSecret .Values.customQueries }}
+      {{- if or .Values.webConfigSecret .Values.customQueries .Values.targets }}
       volumes:
+        {{- if .Values.targets }}
+        - name: targets
+          configMap:
+            name: {{ include "pgsm-exporter.fullname" . }}-targets
+        {{- end }}
+        {{- range $i, $t := .Values.targets }}
+        - name: dsn-{{ $i }}
+          secret:
+            secretName: {{ required (printf "targets[%d].existingSecret is required" $i) $t.existingSecret }}
+            items: [{key: {{ default "dsn" $t.dsnKey }}, path: dsn}]
+        {{- end }}
         {{- if .Values.webConfigSecret }}
         - name: web-config
           secret:
