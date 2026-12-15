@@ -193,6 +193,33 @@ func (c *Collector) collect(r *running, ch chan<- prometheus.Metric) {
 	}
 }
 
+// Status says whether an enabled module can run.
+type Status struct {
+	Name      string
+	Available bool
+	Reason    string // why not
+	Err       error  // the question could not be answered
+}
+
+// Check asks every enabled module whether it can run against the
+// connected database, without collecting anything.
+func (c *Collector) Check(ctx context.Context) []Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var all []Status
+	for _, r := range c.mods {
+		if r.module == nil {
+			continue
+		}
+		st := Status{Name: r.name}
+		mctx, cancel := context.WithTimeout(ctx, c.timeout)
+		st.Available, st.Reason, st.Err = r.module.Detect(mctx)
+		cancel()
+		all = append(all, st)
+	}
+	return all
+}
+
 func b2f(b bool) float64 {
 	if b {
 		return 1

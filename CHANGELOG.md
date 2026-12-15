@@ -5,6 +5,13 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Added
+- `--check` checks the connection, pg_stat_monitor, the role's privileges
+  and the settings that the other flags depend on, says how to fix what is
+  missing, and exits with status 1 if the exporter would not work.
+
 ## v0.8.0 (2026-12-15)
 
 ### Added

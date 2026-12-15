@@ -35,6 +35,7 @@ a container.
 | `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
+| `--check` | | | Check the connection, pg_stat_monitor, privileges and settings, say how to fix what is missing, and exit; see [Check the setup](getting-started.md#check-the-setup) |
 | `--version` | | | Print version information and exit |
 
 ## Several servers from one exporter

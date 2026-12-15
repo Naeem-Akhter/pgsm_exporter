@@ -168,6 +168,24 @@ func (a *Advisor) Suggest(ctx context.Context, q collector.QueryInfo) (Result, e
 	return res, nil
 }
 
+// Check reports why the advisor cannot work with the database its DSN
+// names, or nil. Other databases can still lack hypopg.
+func (a *Advisor) Check(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(ctx, a.config.Copy())
+	if err != nil {
+		return fmt.Errorf("cannot connect: %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = conn.Close(ctx)
+	}()
+	s := &session{conn: conn}
+	return s.prepare(ctx, collector.QueryInfo{Databases: []string{conn.Config().Database}}, a.timeout)
+}
+
 // explainError turns a database error into one the caller can act on.
 func (a *Advisor) explainError(err error, q collector.QueryInfo) error {
 	var unavailable UnavailableError
