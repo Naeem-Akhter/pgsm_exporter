@@ -352,14 +352,18 @@ func TestIntegration(t *testing.T) {
 		if err := super.QueryRow(ctx, `SELECT queryid FROM pg_stat_monitor WHERE query LIKE '%pgsm_release_it%' LIMIT 1`).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		for _, tt := range []struct {
+		groups := []struct {
 			by   GroupField
 			want map[string]int64
 		}{
 			{GroupField{Label: "application_name"}, map[string]int64{"pgsm-it@v1": 3, "pgsm-it@v2": 5}},
 			{GroupField{Label: "release", CommentKey: "release"}, map[string]int64{"v1": 3, "v2": 5}},
-		} {
-			eventually(t, func() bool {
+		}
+		// Check every grouping in the same pass: pg_stat_monitor keeps these
+		// calls for only ten 1-second buckets, so on a slow machine they can
+		// be gone before a second wait starts.
+		eventually(t, func() bool {
+			for _, tt := range groups {
 				stats, err := src.CompletedQueryGroups(ctx, time.Time{}, time.Now().Add(time.Hour), tt.by)
 				if err != nil {
 					t.Fatal(err)
@@ -373,9 +377,12 @@ func TestIntegration(t *testing.T) {
 						}
 					}
 				}
-				return maps.Equal(got, tt.want)
-			})
-		}
+				if !maps.Equal(got, tt.want) {
+					return false
+				}
+			}
+			return true
+		})
 
 		// CompletedBuckets returns one row per query and bucket.
 		stats, err := src.CompletedBuckets(ctx, time.Time{})
