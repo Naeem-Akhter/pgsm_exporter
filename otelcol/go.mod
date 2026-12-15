@@ -7,7 +7,7 @@ go 1.27.5
 replace github.com/Naeem-Akhter/pgsm_exporter => ../
 
 require (
-	github.com/Naeem-Akhter/pgsm_exporter v0.6.0
+	github.com/Naeem-Akhter/pgsm_exporter v0.8.0
 	github.com/jackc/pgx/v5 v5.13.0
 	go.opentelemetry.io/collector/component v1.72.0
 	go.opentelemetry.io/collector/component/componenttest v0.166.0
