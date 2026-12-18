@@ -4,6 +4,7 @@ name: Release
 # builds the binaries, tarballs, .deb and .rpm packages, SBOMs and
 # checksums, pushes a multi-arch image to GHCR, signs the image and the
 # checksums with cosign, and creates a draft GitHub release to review.
+# Then it publishes the Helm chart (chart.yml).
 on:
   push:
     tags: ["v*"]
@@ -20,6 +21,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # full history: goreleaser builds the changelog from it
+      # The chart installs the image its appVersion names, so a release
+      # that forgot to bump it would install the previous one.
+      - name: The chart's appVersion is this version
+        run: |
+          grep -qxF "appVersion: \"${GITHUB_REF_NAME#v}\"" deploy/helm/pgsm-exporter/Chart.yaml
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -40,3 +46,11 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  chart:
+    needs: goreleaser
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/chart.yml

@@ -1,0 +1,42 @@
+name: Chart
+
+# Publishes the Helm chart to oci://ghcr.io/naeem-akhter/charts and signs
+# it with cosign. The release workflow calls this after the image is
+# pushed. Run it by hand on main to publish a change to the chart alone;
+# a chart version that exists already is left as it is.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write # push the chart to ghcr.io
+  id-token: write # OIDC token for keyless cosign signing
+
+concurrency:
+  group: chart # two runs must not publish one version twice
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.19.0
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@v3
+      - name: The chart's default image exists
+        run: |
+          app=$(awk '$1 == "appVersion:" {gsub(/"/, "", $2); print $2}' deploy/helm/pgsm-exporter/Chart.yaml)
+          docker manifest inspect "ghcr.io/naeem-akhter/pgsm_exporter:$app" > /dev/null
+      - name: Publish and sign
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          SIGN=1 hack/publish-chart.sh oci://ghcr.io/naeem-akhter/charts

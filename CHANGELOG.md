@@ -5,6 +5,13 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
+## Unreleased
+
+### Added
+- The Helm chart is published to
+  `oci://ghcr.io/naeem-akhter/charts/pgsm-exporter` and signed with
+  cosign, so installing it no longer needs a clone of the repository.
+
 ## v0.8.0 (2026-12-15)
 
 ### Added

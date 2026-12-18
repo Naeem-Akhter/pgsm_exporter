@@ -232,6 +232,16 @@ jobs:
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             /w/full.yaml
+      # Publish to a throwaway registry, twice: the second run must leave
+      # the version alone. Then install from there, as users do from GHCR.
+      - name: Publish the chart
+        run: |
+          docker run -d -p 5000:5000 --name registry registry:2
+          timeout 30 sh -c 'until curl -sf localhost:5000/v2/; do sleep 1; done'
+          hack/publish-chart.sh oci://localhost:5000/charts --plain-http
+          hack/publish-chart.sh oci://localhost:5000/charts --plain-http | grep 'already published'
+          helm template t oci://localhost:5000/charts/pgsm-exporter --plain-http --set database.existingSecret=x > /dev/null
+          docker rm -f registry
       - uses: helm/kind-action@v1
         with:
           cluster_name: pgsm
