@@ -76,6 +76,40 @@ Optional modules: `activity` needs PostgreSQL 14 or later (`query_id`,
 Release images and checksums are signed with cosign; see
 [Verifying releases](https://github.com/Naeem-Akhter/pgsm_exporter#verifying-releases).
 
+## Check the setup
+
+`--check` looks for everything the exporter needs, says how to fix what
+is missing, and exits. Run it with the same flags and environment
+variables as the exporter:
+
+```console
+$ pgsm_exporter --check
+ok    connected to PostgreSQL 18.7, database postgres, as pgsm_exporter
+ok    pg_stat_monitor 2.4.1 is loaded and created
+ok    10 buckets of 1m0s, so 10m0s of history, read every 1m0s
+FAIL  role pgsm_exporter sees only its own queries
+      Fix: GRANT pg_read_all_stats TO "pgsm_exporter";
+```
+
+In a container, add it after the image name:
+
+```bash
+docker run --rm -e PGSM_EXPORTER_DSN='postgres://...' ghcr.io/naeem-akhter/pgsm_exporter:latest --check
+```
+
+| Level | Meaning |
+|---|---|
+| `ok` | Works |
+| `info` | Works; an optional feature is off |
+| `WARN` | Works, but some data is missing or can be lost |
+| `FAIL` | The exporter would export no query data, or only its own role's |
+
+The exit status is 1 if anything is `FAIL`, so a deployment script can
+stop on it. With `--config.targets` every server is checked. It also
+covers what the other flags need: the modules, `--pgsm.group-by`,
+`--pgsm.compare-by` and the [index advisor](index-advisor.md). Nothing is
+changed on the server, and passwords are not printed.
+
 ## Scrape it
 
 ```yaml

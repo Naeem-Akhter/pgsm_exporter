@@ -42,6 +42,33 @@ func command(args ...string) *exec.Cmd {
 	return cmd
 }
 
+// TestCheckCannotConnect: --check explains the failure on stdout, exits
+// with 1 and never prints the password. The setups it diagnoses are in
+// internal/check.
+func TestCheckCannotConnect(t *testing.T) {
+	targets := filepath.Join(t.TempDir(), "targets.yml")
+	if err := os.WriteFile(targets, []byte("targets:\n"+
+		"  - {name: down, dsn: \"postgres://u:s3cret@127.0.0.1:1/db\"}\n"+
+		"  - {name: broken, dsn: \"postgres://u:s3cret@127.0.0.1:x/db\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := command("--check", "--config.targets="+targets)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	_ = cmd.Run()
+	if code := cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("exit status %d, want 1", code)
+	}
+	for _, want := range []string{"target down\nFAIL  cannot connect", "Fix: check the host and port", "target broken\nFAIL  invalid DSN"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("no %q in\n%s", want, stdout.String())
+		}
+	}
+	if strings.Contains(stdout.String()+stderr.String(), "s3cret") {
+		t.Error("the password was printed")
+	}
+}
+
 func freeAddr(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
