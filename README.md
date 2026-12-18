@@ -200,6 +200,10 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--collector.custom.config` | | (none) | YAML file of SQL queries for the custom module; see [docs/custom-queries.example.yml](docs/custom-queries.example.yml) |
 | `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
+| `--store.postgres-dsn` | `PGSM_EXPORTER_STORE_POSTGRES_DSN` | (none) | Also write every query's statistics per bucket to this PostgreSQL or TimescaleDB database; see [Query history store](https://naeem-akhter.github.io/pgsm_exporter/history/) |
+| `--store.target` | `PGSM_EXPORTER_STORE_TARGET` | (none) | Name of the `--pg.dsn` server in the store; required with `--store.postgres-dsn` unless `--config.targets` names the servers |
+| `--store.retention` | | `720h` | Delete history older than this from the store; `0` keeps it forever |
+| `--store.query-text` | | `false` | Also store the SQL text of queries, which can contain literal values |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--check` | | | Check the connection, pg_stat_monitor, privileges and settings, say how to fix what is missing, and exit; see [Check the setup](https://naeem-akhter.github.io/pgsm_exporter/getting-started/#check-the-setup) |
 | `--version` | | | Print version information and exit |
@@ -324,6 +328,11 @@ The Stability column says how much a metric may change between releases; see the
 | `pgsm_exporter_module_available` | gauge | beta | `module` | 1 if an enabled module can run against the database (extension present, settings right); the log says why not |
 | `pgsm_exporter_module_scrape_duration_seconds` | gauge | beta | `module` | Duration of the module's last scrape |
 | `pgsm_exporter_module_scrape_errors_total` | counter | beta | `module` | Failed module scrapes |
+| `pgsm_exporter_store_rows_written_total` | counter | alpha | | Rows added to the [history store](https://naeem-akhter.github.io/pgsm_exporter/history/); the `pgsm_exporter_store_*` metrics exist only with `--store.postgres-dsn` |
+| `pgsm_exporter_store_rows_dropped_total` | counter | alpha | | Rows lost because the store was down or slow for too long, or refused them |
+| `pgsm_exporter_store_errors_total` | counter | alpha | `operation` | Failed store operations: `init`, `write`, `query_text`, `restore`, `expire` |
+| `pgsm_exporter_store_queued_rows` | gauge | alpha | | Rows waiting to be written |
+| `pgsm_exporter_store_last_write_timestamp_seconds` | gauge | alpha | | When the store last accepted a batch |
 | `pgsm_exporter_build_info` | gauge | stable | `version`, `revision`, `branch`, `goversion`, `goos`, `goarch`, `tags` | Build information; value is always 1 |
 
 Per-query counters start when the exporter first sees a query. Useful queries:
@@ -495,6 +504,20 @@ curl -s 'localhost:9188/api/v1/compare?before=v41&after=v42'
 ```
 
 Details, thresholds and memory use: [What got slower, and why](https://naeem-akhter.github.io/pgsm_exporter/compare/).
+
+### Query history store
+
+Off by default. `--store.postgres-dsn` also writes every query of every
+bucket, not only the top N, to a PostgreSQL or TimescaleDB database, where
+Grafana can read it. A store that is down never delays a scrape, and after
+a restart the comparison history is reloaded from it:
+
+```bash
+PGSM_EXPORTER_STORE_POSTGRES_DSN='postgres://pgsm_history:secret@history-db:5432/pgsm_history' \
+pgsm_exporter --store.target=orders
+```
+
+Setup, tables and example queries: [Query history store](https://naeem-akhter.github.io/pgsm_exporter/history/).
 
 ### Advisors and snapshot report
 
@@ -755,11 +778,8 @@ tags.
 ## Roadmap
 
 - Packaging: signed `.rpm` packages and a DNF repository.
-- A ClickHouse sink for per-query history: Prometheus for low-cardinality
-  health metrics, ClickHouse for high-cardinality query analytics (the idea
-  behind PMM Query Analytics).
-- A TimescaleDB sink behind the same Go interface, with an integration test
-  matrix for vanilla PostgreSQL and TimescaleDB.
+- A ClickHouse backend for the query history store, next to PostgreSQL
+  and TimescaleDB.
 
 ## License
 

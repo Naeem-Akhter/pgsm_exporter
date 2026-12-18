@@ -40,6 +40,8 @@ type Config struct {
 	// CompareValues is how many of the most recent values of CompareBy
 	// are kept.
 	CompareValues int
+	// OnBuckets, when set, also receives every completed bucket.
+	OnBuckets OnBucketsFunc
 }
 
 // Collector reads pg_stat_monitor on every scrape. Unlike a stateless
@@ -151,9 +153,7 @@ func New(src Source, cfg Config, logger *slog.Logger) *Collector {
 	}
 	wlNote := " by database and --pgsm.group-by fields, since the exporter started."
 
-	// Keep the busiest queries of each closed slot: at least twice the
-	// exported top N, so a query near the cut is still compared.
-	history := newHistory(cfg.CompareRetention, max(2*cfg.TopN, 100))
+	history := newHistory(cfg.CompareRetention, cfg.QueriesPerSlot())
 	var groups *groupHistory
 	if _, ok := src.(GroupSource); ok && cfg.CompareBy != nil {
 		groups = &groupHistory{by: *cfg.CompareBy, keep: max(cfg.CompareValues, 2), values: map[string]*valueState{}}
@@ -392,6 +392,7 @@ func (c *Collector) ingest(ctx context.Context) error {
 		c.workload.add(workload)
 		c.workload.evictIdle(c.totals.lastBucket.Add(-c.cfg.IdleTimeout))
 	}
+	c.onBuckets(stats)
 	return nil
 }
 

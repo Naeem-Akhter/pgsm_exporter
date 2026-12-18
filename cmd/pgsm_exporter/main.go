@@ -32,6 +32,7 @@ import (
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/mcpserver"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/otlp"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/store"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/targets"
 )
 
@@ -95,6 +96,14 @@ func main() {
 		"Also push metrics over OTLP/HTTP to this URL, e.g. http://otel-collector:4318/v1/metrics; headers and TLS follow the OTEL_EXPORTER_OTLP_* environment variables (env PGSM_EXPORTER_OTLP_ENDPOINT; empty disables)")
 	otlpInterval := flag.Duration("otlp.interval", 30*time.Second,
 		"How often to push over OTLP; keep it shorter than pgsm_bucket_time × pgsm_max_buckets")
+	storeDSN := flag.String("store.postgres-dsn", os.Getenv("PGSM_EXPORTER_STORE_POSTGRES_DSN"),
+		"Also write every query's statistics per bucket to this PostgreSQL database, as history in the schema pgsm; uses TimescaleDB where it is installed (env PGSM_EXPORTER_STORE_POSTGRES_DSN; empty disables)")
+	storeTarget := flag.String("store.target", os.Getenv("PGSM_EXPORTER_STORE_TARGET"),
+		"Name of the --pg.dsn server in the history store, where several exporters may write; with --config.targets the targets' names are used (env PGSM_EXPORTER_STORE_TARGET)")
+	storeRetention := flag.Duration("store.retention", 30*24*time.Hour,
+		"Delete history older than this from the store; 0 keeps it forever")
+	storeText := flag.Bool("store.query-text", false,
+		"Also store the SQL text of queries, which can contain literal values")
 	// --collector.<name> for each optional module, plus its own options.
 	modules := module.RegisterFlags(flag.CommandLine)
 	checkOnly := flag.Bool("check", false,
@@ -168,6 +177,20 @@ func main() {
 		os.Exit(1)
 	}
 
+	if *storeDSN != "" {
+		switch {
+		case specs[0].Name != "" && *storeTarget != "":
+			logger.Error("--store.target is for --pg.dsn; with --config.targets the store uses the targets' names")
+			os.Exit(1)
+		case specs[0].Name == "" && !targets.ValidName(*storeTarget):
+			logger.Error("--store.postgres-dsn needs --store.target, a name for this server in the store: 1-63 letters, digits, '_', '.' or '-'", "value", *storeTarget)
+			os.Exit(1)
+		case *storeRetention < 0 || (*storeRetention > 0 && *storeRetention < time.Hour):
+			logger.Error("invalid flag: --store.retention must be 0 or at least 1h")
+			os.Exit(1)
+		}
+	}
+
 	// Fail at startup on a broken web config, instead of on every request.
 	if *webConfig != "" {
 		if err := web.Validate(*webConfig); err != nil {
@@ -201,15 +224,29 @@ func main() {
 		}
 		if !runCheck(ctx, os.Stdout, specs, cfg, modules, check.Options{
 			Timeout: *timeout, RefreshInterval: *refreshInterval, Groups: groups,
-		}, logger) {
+		}, *storeDSN, logger) {
 			os.Exit(1)
 		}
 		return
 	}
 
+	var history *historyStore
+	if *storeDSN != "" {
+		backend, err := store.NewPostgres(*storeDSN, logger)
+		if err != nil {
+			logger.Error("invalid --store.postgres-dsn", "err", err)
+			os.Exit(1)
+		}
+		history = &historyStore{
+			writer:    store.New(backend, store.Config{Retention: *storeRetention}, logger),
+			name:      *storeTarget,
+			queryText: *storeText,
+		}
+	}
+
 	var watched []*target
 	for _, spec := range specs {
-		t, err := newTarget(spec, cfg, modules, *timeout, logger)
+		t, err := newTarget(spec, cfg, modules, *timeout, history, logger)
 		if err != nil {
 			logger.Error("cannot set up target", "target", spec.Name, "err", err)
 			os.Exit(1)
@@ -237,6 +274,16 @@ func main() {
 	)
 	for _, t := range watched {
 		t.register(all)
+	}
+	if history != nil {
+		all.MustRegister(history.writer)
+		history.writer.Start()
+		logger.Info("writing history", "store", "postgres", "retention", *storeRetention, "query_text", *storeText)
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			history.writer.Close(ctx)
+		}()
 	}
 	var reg prometheus.Gatherer = all
 
@@ -364,7 +411,32 @@ func (t *target) register(r prometheus.Registerer) {
 	r.MustRegister(t.collectors...)
 }
 
-func newTarget(spec targets.Target, cfg collector.Config, modules *module.Selection, timeout time.Duration, logger *slog.Logger) (*target, error) {
+// historyStore is the --store.* configuration; nil when off.
+type historyStore struct {
+	writer    *store.Writer
+	name      string // of the --pg.dsn server
+	queryText bool
+}
+
+// watch makes the collector of cfg write its buckets to the store, and
+// returns the function that tells the store which collector that is.
+func (h *historyStore) watch(name string, cfg *collector.Config, src collector.PGSource) func(*collector.Collector) {
+	st := &store.Target{Name: name, RestoreWindow: cfg.CompareRetention, RestorePerSlot: cfg.QueriesPerSlot()}
+	if name == "" {
+		st.Name = h.name
+	}
+	if h.queryText {
+		st.Texts = src.QueryTexts
+	}
+	cfg.OnBuckets = func(stats []collector.QueryStat, bounds []float64) { h.writer.Add(st, stats, bounds) }
+	return func(c *collector.Collector) {
+		if cfg.CompareRetention > 0 {
+			st.Restore = c.Restore
+		}
+	}
+}
+
+func newTarget(spec targets.Target, cfg collector.Config, modules *module.Selection, timeout time.Duration, history *historyStore, logger *slog.Logger) (*target, error) {
 	dsn, err := spec.ResolveDSN()
 	if err != nil {
 		return nil, err
@@ -379,7 +451,12 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 		return nil, fmt.Errorf("invalid DSN: %w", err)
 	}
 	src := collector.PGSource{Pool: pool}
+	setCollector := func(*collector.Collector) {}
+	if history != nil {
+		setCollector = history.watch(spec.Name, &cfg, src)
+	}
 	coll := collector.New(src, cfg, logger)
+	setCollector(coll)
 	mods := module.NewCollector(modules, module.Deps{Pool: pool, Logger: logger}, timeout)
 	if err := mods.Err(); err != nil {
 		pool.Close()
@@ -417,11 +494,11 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 
 // runCheck checks every target, prints the findings and reports whether
 // the exporter would work with all of them.
-func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg collector.Config, modules *module.Selection, opts check.Options, logger *slog.Logger) bool {
+func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg collector.Config, modules *module.Selection, opts check.Options, storeDSN string, logger *slog.Logger) bool {
 	ok := true
 	for i, spec := range specs {
 		var findings []check.Finding
-		t, err := newTarget(spec, cfg, modules, opts.Timeout, logger)
+		t, err := newTarget(spec, cfg, modules, opts.Timeout, nil, logger)
 		if err != nil {
 			findings = []check.Finding{{Level: check.Fail, Message: err.Error()}}
 		} else {
@@ -434,6 +511,10 @@ func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg coll
 		}
 		_ = check.Print(w, spec.Name, findings)
 		ok = ok && !check.Failed(findings)
+	}
+	if storeDSN != "" {
+		_, _ = fmt.Fprintln(w, "\nhistory store")
+		_ = check.Print(w, "", check.Store(ctx, storeDSN, opts.Timeout))
 	}
 	return ok
 }

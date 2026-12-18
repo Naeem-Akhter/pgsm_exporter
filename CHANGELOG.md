@@ -8,6 +8,11 @@ of the public interface.
 ## Unreleased
 
 ### Added
+- Optional query history store: `--store.postgres-dsn` writes every
+  query's statistics per bucket to a PostgreSQL or TimescaleDB database,
+  with `--store.retention` (30 days) and, only if asked for, the SQL text
+  (`--store.query-text`). It never delays a scrape, and after a restart
+  the comparison history is reloaded from it. Off by default.
 - A signed APT repository for Debian and Ubuntu, on the documentation
   site under `/apt`: `apt install pgsm-exporter`, and upgrades with the
   rest of the system.

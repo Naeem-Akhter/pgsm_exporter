@@ -34,6 +34,10 @@ a container.
 | `--collector.custom.config` | | (none) | YAML file of SQL queries for the [custom module](modules.md#custom) |
 | `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
+| `--store.postgres-dsn` | `PGSM_EXPORTER_STORE_POSTGRES_DSN` | (none) | Also write every query's statistics per bucket to this PostgreSQL or TimescaleDB database; see [Query history store](history.md) |
+| `--store.target` | `PGSM_EXPORTER_STORE_TARGET` | (none) | Name of the `--pg.dsn` server in the store; required with `--store.postgres-dsn` unless `--config.targets` names the servers |
+| `--store.retention` | | `720h` | Delete history older than this from the store; `0` keeps it forever |
+| `--store.query-text` | | `false` | Also store the SQL text of queries, which can contain literal values |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
 | `--check` | | | Check the connection, pg_stat_monitor, privileges and settings, say how to fix what is missing, and exit; see [Check the setup](getting-started.md#check-the-setup) |
 | `--version` | | | Print version information and exit |
