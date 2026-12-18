@@ -7,11 +7,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"github.com/prometheus/exporter-toolkit/web"
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/api"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/check"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/indexadvisor"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/mcpserver"
@@ -94,6 +97,8 @@ func main() {
 		"How often to push over OTLP; keep it shorter than pgsm_bucket_time × pgsm_max_buckets")
 	// --collector.<name> for each optional module, plus its own options.
 	modules := module.RegisterFlags(flag.CommandLine)
+	checkOnly := flag.Bool("check", false,
+		"Check the connection, pg_stat_monitor, the role's privileges and the settings that the other flags depend on, say how to fix what is missing, and exit: 1 if the exporter would export no query data, else 0")
 	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
 
@@ -103,6 +108,10 @@ func main() {
 	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *checkOnly {
+		// The findings go to stdout; keep only errors of the flags.
+		logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	}
 	logger.Info("starting "+program, "version", version.Version, "revision", version.GetRevision())
 
 	// The servers to watch: one unnamed target from --pg.dsn, or the
@@ -185,6 +194,19 @@ func main() {
 		CompareBy:        compareField,
 		CompareValues:    *compareValues,
 	}
+	if *checkOnly {
+		groups := slices.Clone(fields)
+		if compareField != nil {
+			groups = append(groups, *compareField)
+		}
+		if !runCheck(ctx, os.Stdout, specs, cfg, modules, check.Options{
+			Timeout: *timeout, RefreshInterval: *refreshInterval, Groups: groups,
+		}, logger) {
+			os.Exit(1)
+		}
+		return
+	}
+
 	var watched []*target
 	for _, spec := range specs {
 		t, err := newTarget(spec, cfg, modules, *timeout, logger)
@@ -325,7 +347,9 @@ type target struct {
 	name    string // "" for --pg.dsn: no target label
 	pool    *pgxpool.Pool
 	coll    *collector.Collector
-	reg     *prometheus.Registry // this target only, for /metrics?target=
+	mods    *module.Collector
+	indexes *indexadvisor.Advisor // nil when off
+	reg     *prometheus.Registry  // this target only, for /metrics?target=
 	queries *api.Queries
 	// collectors are registered in reg and in the combined registry.
 	collectors []prometheus.Collector
@@ -367,6 +391,7 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 		name:       spec.Name,
 		pool:       pool,
 		coll:       coll,
+		mods:       mods,
 		reg:        prometheus.NewRegistry(),
 		queries:    api.NewQueries(src, coll, timeout, logger),
 		collectors: []prometheus.Collector{coll, mods},
@@ -383,10 +408,34 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 			pool.Close()
 			return nil, fmt.Errorf("invalid index advisor DSN: %w", err)
 		}
+		t.indexes = a
 		t.queries.SetIndexAdvisor(a)
 	}
 	t.register(t.reg)
 	return t, nil
+}
+
+// runCheck checks every target, prints the findings and reports whether
+// the exporter would work with all of them.
+func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg collector.Config, modules *module.Selection, opts check.Options, logger *slog.Logger) bool {
+	ok := true
+	for i, spec := range specs {
+		var findings []check.Finding
+		t, err := newTarget(spec, cfg, modules, opts.Timeout, logger)
+		if err != nil {
+			findings = []check.Finding{{Level: check.Fail, Message: err.Error()}}
+		} else {
+			opts.Modules, opts.Indexes = t.mods, t.indexes
+			findings = check.Run(ctx, t.pool, opts)
+			t.pool.Close()
+		}
+		if i > 0 {
+			_, _ = fmt.Fprintln(w)
+		}
+		_ = check.Print(w, spec.Name, findings)
+		ok = ok && !check.Failed(findings)
+	}
+	return ok
 }
 
 // metricsHandler serves every target's metrics, or with ?target=<name>
