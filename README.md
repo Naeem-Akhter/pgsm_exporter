@@ -45,7 +45,17 @@ recreated with the extensions the newer demo uses.
 
 ## Installing from packages
 
-Each [release](https://github.com/Naeem-Akhter/pgsm_exporter/releases) has
+On Debian and Ubuntu (amd64 and arm64), from the signed APT repository,
+which has the last five releases:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/pgsm-exporter.asc https://naeem-akhter.github.io/pgsm_exporter/apt/pgsm-exporter.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/pgsm-exporter.sources https://naeem-akhter.github.io/pgsm_exporter/apt/pgsm-exporter.sources
+sudo apt update && sudo apt install pgsm-exporter
+```
+
+Each [release](https://github.com/Naeem-Akhter/pgsm_exporter/releases) also has
 `.deb` and `.rpm` packages for amd64 and arm64, plus plain tarballs. The
 packages install the binary as `/usr/bin/pgsm_exporter`, a hardened systemd
 unit `pgsm-exporter.service`, a `pgsm-exporter` system user, and the
@@ -64,7 +74,7 @@ string first. Set `PGSM_EXPORTER_DSN` in `/etc/default/pgsm-exporter`
 sudo systemctl enable --now pgsm-exporter
 ```
 
-The packages are not signed yet, so recent Fedora releases need
+The `.rpm` packages are not signed yet, so recent Fedora releases need
 `--nosignature` (or `dnf install --nogpgcheck`).
 
 ### Verifying releases
@@ -744,7 +754,7 @@ tags.
 
 ## Roadmap
 
-- Packaging: signed `.deb`/`.rpm` packages and an APT repository.
+- Packaging: signed `.rpm` packages and a DNF repository.
 - A ClickHouse sink for per-query history: Prometheus for low-cardinality
   health metrics, ClickHouse for high-cardinality query analytics (the idea
   behind PMM Query Analytics).

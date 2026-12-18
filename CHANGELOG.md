@@ -8,6 +8,9 @@ of the public interface.
 ## Unreleased
 
 ### Added
+- A signed APT repository for Debian and Ubuntu, on the documentation
+  site under `/apt`: `apt install pgsm-exporter`, and upgrades with the
+  rest of the system.
 - The Helm chart is published to
   `oci://ghcr.io/naeem-akhter/charts/pgsm-exporter` and signed with
   cosign, so installing it no longer needs a clone of the repository.
