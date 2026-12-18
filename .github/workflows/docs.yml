@@ -1,11 +1,16 @@
 name: Docs
 
+# The documentation site, with the APT repository under /apt. GitHub Pages
+# replaces the whole site on each deployment, so every one builds both.
 on:
   push:
     branches: [main]
-    paths: [docs/**, mkdocs.yml, .github/workflows/docs.yml]
+    paths: [docs/**, mkdocs.yml, packaging/apt/**, .github/workflows/docs.yml]
   pull_request:
-    paths: [docs/**, mkdocs.yml, .github/workflows/docs.yml]
+    paths: [docs/**, mkdocs.yml, packaging/apt/**, .github/workflows/docs.yml]
+  release:
+    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +20,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A release event runs on the tag, and only main may deploy. So start
+  # this workflow again on main, which then finds the new release.
+  after-release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,23 +46,61 @@ jobs:
       - run: mkdocs build --strict --site-dir site
         env:
           NO_MKDOCS_2_WARNING: "1"
-      - uses: actions/upload-pages-artifact@v5
-        if: github.event_name == 'push'
+      - uses: actions/upload-artifact@v7
         with:
+          name: docs
           path: site
 
+  # The APT repository with a throwaway key: install, upgrade and remove
+  # on Debian and Ubuntu, and refuse tampered copies.
+  apt-test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: sigstore/cosign-installer@v3
+      - run: packaging/apt/fetch-debs.sh debs 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: packaging/apt/test-repo.sh debs
+
   # Publishes to GitHub Pages from main only. Needs Settings > Pages >
-  # Source: GitHub Actions.
+  # Source: GitHub Actions, and the signing key (packaging/apt/README.md).
   deploy:
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: docs
+          path: site
+      - uses: sigstore/cosign-installer@v3
+      - run: packaging/apt/fetch-debs.sh debs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build and sign the APT repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y apt-utils gpg gpgv
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          gpg --batch --import <<<"$APT_SIGNING_KEY"
+          packaging/apt/build-repo.sh debs site/apt packaging/apt/pgsm-exporter.asc \
+            https://naeem-akhter.github.io/pgsm_exporter/apt
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v5

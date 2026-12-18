@@ -60,7 +60,20 @@ Optional modules: `activity` needs PostgreSQL 14 or later (`query_id`,
       ghcr.io/naeem-akhter/pgsm_exporter:latest
     ```
 
-=== "deb / rpm"
+=== "Debian, Ubuntu"
+
+    ```bash
+    sudo install -d -m 0755 /etc/apt/keyrings
+    sudo curl -fsSL -o /etc/apt/keyrings/pgsm-exporter.asc https://naeem-akhter.github.io/pgsm_exporter/apt/pgsm-exporter.asc
+    sudo curl -fsSL -o /etc/apt/sources.list.d/pgsm-exporter.sources https://naeem-akhter.github.io/pgsm_exporter/apt/pgsm-exporter.sources
+    sudo apt update && sudo apt install pgsm-exporter
+    ```
+
+    Set the DSN in `/etc/default/pgsm-exporter`, then
+    `sudo systemctl enable --now pgsm-exporter`. The repository has the
+    last five releases for amd64 and arm64.
+
+=== "rpm"
 
     Download the package from the
     [releases page](https://github.com/Naeem-Akhter/pgsm_exporter/releases),
