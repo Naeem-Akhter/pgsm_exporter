@@ -34,6 +34,9 @@ gpg --armor --export-secret-subkeys "$FPR" | gh secret set APT_SIGNING_KEY --env
 gh secret set APT_SIGNING_PASSPHRASE --env github-pages
 ```
 
+The primary key's fingerprint is
+`AEF5 3441 B3C9 96DE 243F  1558 0740 E377 0407 3F02`.
+
 Back up the primary key (`gpg --armor --export-secret-keys "$FPR"`) and the
 revocation certificate in `~/.gnupg/openpgp-revocs.d/` somewhere offline.
 
