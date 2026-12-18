@@ -8,6 +8,9 @@ of the public interface.
 ## Unreleased
 
 ### Added
+- The Helm chart is published to
+  `oci://ghcr.io/naeem-akhter/charts/pgsm-exporter` and signed with
+  cosign, so installing it no longer needs a clone of the repository.
 - `--check` checks the connection, pg_stat_monitor, the role's privileges
   and the settings that the other flags depend on, says how to fix what is
   missing, and exits with status 1 if the exporter would not work.

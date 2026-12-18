@@ -121,14 +121,14 @@ options are readable only by root.
 
 ## Kubernetes
 
-A Helm chart is in [`deploy/helm/pgsm-exporter`](deploy/helm/pgsm-exporter),
+A Helm chart ([source](deploy/helm/pgsm-exporter)) is published to GHCR,
 with a ServiceMonitor and the alert rules as a PrometheusRule. See the
 [Kubernetes guide](https://naeem-akhter.github.io/pgsm_exporter/kubernetes/)
 for CloudNativePG and the Percona Operator.
 
 ```bash
 kubectl create secret generic pgsm-dsn --from-literal=dsn='postgres://pgsm_exporter:<password>@my-db:5432/postgres'
-helm install pgsm deploy/helm/pgsm-exporter --set database.existingSecret=pgsm-dsn --set serviceMonitor.enabled=true
+helm install pgsm oci://ghcr.io/naeem-akhter/charts/pgsm-exporter --set database.existingSecret=pgsm-dsn --set serviceMonitor.enabled=true
 ```
 
 On Juju, the [`pgsm-exporter-k8s` charm](charm) integrates with the
@@ -718,7 +718,9 @@ goreleaser release --snapshot --clean
 
 To release, push a version tag. The release workflow builds everything,
 pushes the multi-arch image to GHCR, signs the image and `checksums.txt`
-with cosign, and creates a draft GitHub release to review and publish:
+with cosign, creates a draft GitHub release to review and publish, and
+publishes the Helm chart. The chart's `appVersion` must be the new version,
+and its `version` new too (a published chart version is never replaced):
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0

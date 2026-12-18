@@ -9,13 +9,22 @@ Prometheus Operator schemas, and installs it on a kind cluster against a
 real pg_stat_monitor before each merge.
 
 ```bash
-git clone https://github.com/Naeem-Akhter/pgsm_exporter
 kubectl create secret generic pgsm-dsn \
   --from-literal=dsn='postgres://pgsm_exporter:<password>@my-db:5432/postgres'
-helm install pgsm pgsm_exporter/deploy/helm/pgsm-exporter \
+helm install pgsm oci://ghcr.io/naeem-akhter/charts/pgsm-exporter \
   --set database.existingSecret=pgsm-dsn \
   --set serviceMonitor.enabled=true \
   --set prometheusRule.enabled=true
+```
+
+Add `--version` to pin a chart version. `helm show values
+oci://ghcr.io/naeem-akhter/charts/pgsm-exporter` prints every setting.
+Charts are signed with cosign; to verify one:
+
+```bash
+cosign verify ghcr.io/naeem-akhter/charts/pgsm-exporter:<version> \
+  --certificate-identity-regexp '^https://github.com/Naeem-Akhter/pgsm_exporter/\.github/workflows/chart\.yml@refs/(heads/main|tags/v)' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 | Value | Default | Meaning |
@@ -173,7 +182,7 @@ connection URI under the key `uri`. Grant the role the statistics
 privilege once (`GRANT pg_read_all_stats TO pgsm_exporter;`), then:
 
 ```bash
-helm install pgsm pgsm_exporter/deploy/helm/pgsm-exporter \
+helm install pgsm oci://ghcr.io/naeem-akhter/charts/pgsm-exporter \
   --set database.existingSecret=app-db-pguser-pgsm_exporter \
   --set database.dsnKey=uri
 ```
