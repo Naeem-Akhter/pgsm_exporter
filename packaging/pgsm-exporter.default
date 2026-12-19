@@ -13,5 +13,12 @@ PGSM_EXPORTER_LISTEN=":9188"
 # README, "TLS and authentication"), readable by the pgsm-exporter user.
 PGSM_EXPORTER_WEB_CONFIG=""
 
+# Optional history of every query, written to a database other than the
+# monitored one (see "Query history store" in the documentation). Set one
+# of the first two, and a name for the monitored server:
+#   PGSM_EXPORTER_STORE_POSTGRES_DSN="postgres://pgsm_history:secret@history-db:5432/pgsm_history"
+#   PGSM_EXPORTER_STORE_CLICKHOUSE_URL="https://pgsm_history:secret@clickhouse:8443/pgsm"
+#   PGSM_EXPORTER_STORE_TARGET="orders"
+
 # Extra command-line flags, e.g. "--pgsm.top-n=100 --scrape.timeout=10s".
 PGSM_EXPORTER_ARGS=""

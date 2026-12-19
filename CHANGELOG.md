@@ -5,12 +5,13 @@ All notable changes are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Metric and flag names are part
 of the public interface.
 
-## Unreleased
+## v0.9.0 (2026-12-19)
 
 ### Added
 - Optional query history store: `--store.postgres-dsn` writes every
   query's statistics per bucket to a PostgreSQL or TimescaleDB database,
-  or `--store.clickhouse-url` to ClickHouse, with `--store.retention` (30 days) and, only if asked for, the SQL text
+  or `--store.clickhouse-url` to ClickHouse, with `--store.retention`
+  (30 days) and, only if asked for, the SQL text
   (`--store.query-text`). It never delays a scrape, and after a restart
   the comparison history is reloaded from it. Off by default.
 - A signed APT repository for Debian and Ubuntu, on the documentation
@@ -19,6 +20,7 @@ of the public interface.
 - The Helm chart is published to
   `oci://ghcr.io/naeem-akhter/charts/pgsm-exporter` and signed with
   cosign, so installing it no longer needs a clone of the repository.
+  Chart 0.5.1 installs exporter 0.9.0.
 - `--check` checks the connection, pg_stat_monitor, the role's privileges
   and the settings that the other flags depend on, says how to fix what is
   missing, and exits with status 1 if the exporter would not work.
