@@ -191,6 +191,8 @@ func TestBadFlags(t *testing.T) {
 		{"missing targets file", []string{"--config.targets=/nonexistent.yml"}, "cannot read targets"},
 		{"negative refresh", []string{dsn, "--pgsm.refresh-interval=-1s"}, "--pgsm.refresh-interval"},
 		{"store without a name", []string{dsn, "--store.postgres-dsn=postgres://x@127.0.0.1:1/x"}, "needs --store.target"},
+		{"two stores", []string{dsn, "--store.postgres-dsn=postgres://x@127.0.0.1:1/x", "--store.clickhouse-url=http://127.0.0.1:1", "--store.target=a"}, "not both"},
+		{"bad clickhouse URL", []string{dsn, "--store.clickhouse-url=127.0.0.1:8123", "--store.target=a"}, "--store.clickhouse-url"},
 		{"store name for one server only", []string{"--config.targets=../../docs/targets.example.yml", "--store.postgres-dsn=postgres://x@127.0.0.1:1/x", "--store.target=a"}, "uses the targets' names"},
 		{"store retention", []string{dsn, "--store.postgres-dsn=postgres://x@127.0.0.1:1/x", "--store.target=a", "--store.retention=5m"}, "--store.retention"},
 		{"bad compare-by", []string{dsn, "--pgsm.compare-by=nope"}, "--pgsm.compare-by"},
