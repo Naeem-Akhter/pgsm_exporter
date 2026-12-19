@@ -204,7 +204,7 @@ with [COS](https://charmhub.io/topics/canonical-observability-stack):
 
 ```bash
 juju deploy ./pgsm-exporter-k8s_amd64.charm \
-  --resource exporter-image=ghcr.io/naeem-akhter/pgsm_exporter:0.8.0
+  --resource exporter-image=ghcr.io/naeem-akhter/pgsm_exporter:0.9.0
 juju add-secret pgsm-dsn dsn='postgres://pgsm_exporter:...@db:5432/postgres'
 juju grant-secret pgsm-dsn pgsm-exporter-k8s
 juju config pgsm-exporter-k8s dsn-secret=secret:... collectors=health
