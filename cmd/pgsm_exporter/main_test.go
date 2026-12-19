@@ -190,6 +190,9 @@ func TestBadFlags(t *testing.T) {
 		{"index advisor and targets", []string{"--config.targets=x.yml", "--advisor.index-dsn=postgres://x"}, "set index_advisor for each target"},
 		{"missing targets file", []string{"--config.targets=/nonexistent.yml"}, "cannot read targets"},
 		{"negative refresh", []string{dsn, "--pgsm.refresh-interval=-1s"}, "--pgsm.refresh-interval"},
+		{"store without a name", []string{dsn, "--store.postgres-dsn=postgres://x@127.0.0.1:1/x"}, "needs --store.target"},
+		{"store name for one server only", []string{"--config.targets=../../docs/targets.example.yml", "--store.postgres-dsn=postgres://x@127.0.0.1:1/x", "--store.target=a"}, "uses the targets' names"},
+		{"store retention", []string{dsn, "--store.postgres-dsn=postgres://x@127.0.0.1:1/x", "--store.target=a", "--store.retention=5m"}, "--store.retention"},
 		{"bad compare-by", []string{dsn, "--pgsm.compare-by=nope"}, "--pgsm.compare-by"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

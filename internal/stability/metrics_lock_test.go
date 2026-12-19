@@ -21,6 +21,7 @@ import (
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/collector"
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/module"
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/store"
 )
 
 const lockPath = "../../metrics.lock"
@@ -70,6 +71,7 @@ func current(t *testing.T) map[string]entry {
 		module.NewCollector(sel, module.Deps{Logger: logger}, time.Second),
 		describer{module.NewCustom(&module.CustomConfig{}, nil)},
 		versioncollector.NewCollector("pgsm_exporter"),
+		store.New(nil, store.Config{}, logger),
 	}
 
 	got := map[string]entry{}

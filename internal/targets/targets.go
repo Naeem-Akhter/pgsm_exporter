@@ -53,6 +53,9 @@ type file struct {
 // validName keeps target names short, readable label values.
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.\-]{0,62}$`)
 
+// ValidName reports whether s can be a target's name.
+func ValidName(s string) bool { return validName.MatchString(s) }
+
 // Load reads and checks a targets file. It does not resolve DSNs; see
 // ResolveDSN.
 func Load(path string) ([]Target, error) {
@@ -77,7 +80,7 @@ func Parse(b []byte) ([]Target, error) {
 	seen := map[string]bool{}
 	for i, t := range f.Targets {
 		switch {
-		case !validName.MatchString(t.Name):
+		case !ValidName(t.Name):
 			return nil, fmt.Errorf("targets file: target %d: name %q must be 1-63 letters, digits, '_', '.' or '-'", i+1, t.Name)
 		case seen[t.Name]:
 			return nil, fmt.Errorf("targets file: target %q is listed twice", t.Name)

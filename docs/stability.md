@@ -31,7 +31,7 @@ name is stable.
 - **Beta:** plan changes, workload attribution, the `pg_stat_statements`
   and `health` modules, and the module framework metrics.
 - **Alpha:** the `activity`, `wait_sampling` and `custom` modules'
-  metrics. The user's own custom metrics are theirs and are not covered.
+  metrics, and the history store's. The user's own custom metrics are theirs and are not covered.
 
 ## Other interfaces
 
@@ -42,6 +42,7 @@ The same levels apply to the exporter's other public interfaces:
 | Command-line flags and their environment variables | stable for flags that exist in v0.6.0; new flags start beta |
 | `/api/v1/queries`, `/api/v1/report` JSON fields | beta |
 | `/api/v1/compare`, `/api/v1/queries/{queryid}/index` | alpha |
+| History store tables (`pgsm.*`) | alpha |
 | MCP tool names and input/output schemas | alpha |
 | OpenTelemetry receiver `postgresql.query.*` metrics | alpha, until they follow the OpenTelemetry database semantic conventions |
 | Mixin recording rule names (`pgsm:*`) | beta |

@@ -44,6 +44,7 @@ nav:
   - How it works: how-it-works.md
   - Query API: query-api.md
   - What got slower, and why: compare.md
+  - Query history store: history.md
   - MCP server: mcp.md
   - Advisors and snapshot report: advisors.md
   - Index advisor: index-advisor.md

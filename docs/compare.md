@@ -24,6 +24,8 @@ sequential scan at 14:02".
 same hour a day earlier. The exporter keeps per-query sums for every
 5-minute slot for `--pgsm.compare-retention` (25h by default), so this
 works without Prometheus and survives pg_stat_monitor's short retention.
+The sums are in memory; a [history store](history.md) keeps them across
+restarts.
 Windows end at the last complete 5-minute slot.
 
 To see it on the compose demo, run `docker/regression-demo.sh`: it drops
