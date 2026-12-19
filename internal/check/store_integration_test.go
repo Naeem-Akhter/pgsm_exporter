@@ -5,9 +5,14 @@ package check
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/Naeem-Akhter/pgsm_exporter/internal/testpg"
 )
@@ -47,6 +52,54 @@ func TestStore(t *testing.T) {
 		}
 		if Failed(findings) {
 			t.Errorf("%s: a store problem must not fail the check:\n%s", tt.name, b.String())
+		}
+	}
+}
+
+func TestClickHouseStore(t *testing.T) {
+	if os.Getenv("PGSM_TEST_PG_MAJOR") != "" {
+		t.Skip("does not depend on the PostgreSQL version")
+	}
+	ctx := context.Background()
+	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        "clickhouse/clickhouse-server:26.11",
+			Env:          map[string]string{"CLICKHOUSE_USER": "admin", "CLICKHOUSE_PASSWORD": "admin", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1"},
+			ExposedPorts: []string{"8123/tcp"},
+			WaitingFor:   wait.ForHTTP("/ping").WithPort("8123/tcp").WithStartupTimeout(5 * time.Minute),
+		},
+		Started: true,
+	})
+	testcontainers.CleanupContainer(t, ctr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := ctr.PortEndpoint(ctx, "8123/tcp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, sql, user, want string }{
+		{"wrong password", "CREATE USER writer IDENTIFIED BY 'writer'", "writer:wr0ng", "Check the user and password"},
+		{"no grants", "", "writer:writer", `GRANT SELECT, INSERT, ALTER DELETE, CREATE TABLE ON pgsm.* TO "writer";`},
+		{"grants", `GRANT SELECT, INSERT, ALTER DELETE, CREATE TABLE ON pgsm.* TO "writer"`, "writer:writer", "ok    the exporter will create the history tables"},
+	} {
+		if tt.sql != "" {
+			resp, err := http.Post("http://admin:admin@"+addr, "text/plain", strings.NewReader(tt.sql))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s: %s", tt.sql, resp.Status)
+			}
+		}
+		findings := ClickHouseStore(ctx, fmt.Sprintf("http://%s@%s", tt.user, addr), 10*time.Second)
+		var b strings.Builder
+		if err := Print(&b, "", findings); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), tt.want) || Failed(findings) {
+			t.Errorf("%s: no %q in\n%s", tt.name, tt.want, b.String())
 		}
 	}
 }

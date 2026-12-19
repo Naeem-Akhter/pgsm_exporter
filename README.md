@@ -201,7 +201,8 @@ To build the image from source instead: `docker build -t pgsm_exporter .`
 | `--collector.pg_stat_statements.top-n` | | `50` | Queries the pg_stat_statements module exports at most |
 | `--collector.wait_sampling.top-n` | | `20` | Queries the wait_sampling module exports wait time for at most |
 | `--store.postgres-dsn` | `PGSM_EXPORTER_STORE_POSTGRES_DSN` | (none) | Also write every query's statistics per bucket to this PostgreSQL or TimescaleDB database; see [Query history store](https://naeem-akhter.github.io/pgsm_exporter/history/) |
-| `--store.target` | `PGSM_EXPORTER_STORE_TARGET` | (none) | Name of the `--pg.dsn` server in the store; required with `--store.postgres-dsn` unless `--config.targets` names the servers |
+| `--store.clickhouse-url` | `PGSM_EXPORTER_STORE_CLICKHOUSE_URL` | (none) | Write that history to ClickHouse instead: `http[s]://user:password@host:8123/database` |
+| `--store.target` | `PGSM_EXPORTER_STORE_TARGET` | (none) | Name of the `--pg.dsn` server in the store; required with a store unless `--config.targets` names the servers |
 | `--store.retention` | | `720h` | Delete history older than this from the store; `0` keeps it forever |
 | `--store.query-text` | | `false` | Also store the SQL text of queries, which can contain literal values |
 | `--pgsm.idle-timeout` | | `1h` | Stop tracking a query after this long without activity |
@@ -328,7 +329,7 @@ The Stability column says how much a metric may change between releases; see the
 | `pgsm_exporter_module_available` | gauge | beta | `module` | 1 if an enabled module can run against the database (extension present, settings right); the log says why not |
 | `pgsm_exporter_module_scrape_duration_seconds` | gauge | beta | `module` | Duration of the module's last scrape |
 | `pgsm_exporter_module_scrape_errors_total` | counter | beta | `module` | Failed module scrapes |
-| `pgsm_exporter_store_rows_written_total` | counter | alpha | | Rows added to the [history store](https://naeem-akhter.github.io/pgsm_exporter/history/); the `pgsm_exporter_store_*` metrics exist only with `--store.postgres-dsn` |
+| `pgsm_exporter_store_rows_written_total` | counter | alpha | | Rows added to the [history store](https://naeem-akhter.github.io/pgsm_exporter/history/); the `pgsm_exporter_store_*` metrics exist only with a store configured |
 | `pgsm_exporter_store_rows_dropped_total` | counter | alpha | | Rows lost because the store was down or slow for too long, or refused them |
 | `pgsm_exporter_store_errors_total` | counter | alpha | `operation` | Failed store operations: `init`, `write`, `query_text`, `restore`, `expire` |
 | `pgsm_exporter_store_queued_rows` | gauge | alpha | | Rows waiting to be written |
@@ -508,8 +509,8 @@ Details, thresholds and memory use: [What got slower, and why](https://naeem-akh
 ### Query history store
 
 Off by default. `--store.postgres-dsn` also writes every query of every
-bucket, not only the top N, to a PostgreSQL or TimescaleDB database, where
-Grafana can read it. A store that is down never delays a scrape, and after
+bucket, not only the top N, to a PostgreSQL or TimescaleDB database, or
+`--store.clickhouse-url` to ClickHouse, where Grafana can read it. A store that is down never delays a scrape, and after
 a restart the comparison history is reloaded from it:
 
 ```bash
@@ -778,8 +779,6 @@ tags.
 ## Roadmap
 
 - Packaging: signed `.rpm` packages and a DNF repository.
-- A ClickHouse backend for the query history store, next to PostgreSQL
-  and TimescaleDB.
 
 ## License
 

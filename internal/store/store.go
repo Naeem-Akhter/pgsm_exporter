@@ -36,8 +36,9 @@ type History struct {
 type Backend interface {
 	// Init creates the tables if they are missing.
 	Init(ctx context.Context) error
-	// Write stores a batch completely or not at all. Rows that are
-	// already there are left alone, so writing a batch twice is harmless.
+	// Write stores a batch. After an error the Writer passes the same
+	// batch again, of which some rows may be stored already; rows that are
+	// already there are left alone.
 	// It returns how many rows were new.
 	Write(ctx context.Context, b Batch) (int64, error)
 	// Load returns sums per query and collector.SlotLength, with

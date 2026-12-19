@@ -98,6 +98,8 @@ func main() {
 		"How often to push over OTLP; keep it shorter than pgsm_bucket_time × pgsm_max_buckets")
 	storeDSN := flag.String("store.postgres-dsn", os.Getenv("PGSM_EXPORTER_STORE_POSTGRES_DSN"),
 		"Also write every query's statistics per bucket to this PostgreSQL database, as history in the schema pgsm; uses TimescaleDB where it is installed (env PGSM_EXPORTER_STORE_POSTGRES_DSN; empty disables)")
+	storeClickHouse := flag.String("store.clickhouse-url", os.Getenv("PGSM_EXPORTER_STORE_CLICKHOUSE_URL"),
+		"Write that history to ClickHouse instead, over HTTP: http[s]://user:password@host:8123/database (env PGSM_EXPORTER_STORE_CLICKHOUSE_URL; empty disables)")
 	storeTarget := flag.String("store.target", os.Getenv("PGSM_EXPORTER_STORE_TARGET"),
 		"Name of the --pg.dsn server in the history store, where several exporters may write; with --config.targets the targets' names are used (env PGSM_EXPORTER_STORE_TARGET)")
 	storeRetention := flag.Duration("store.retention", 30*24*time.Hour,
@@ -177,13 +179,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *storeDSN != "" {
+	if *storeDSN != "" || *storeClickHouse != "" {
 		switch {
+		case *storeDSN != "" && *storeClickHouse != "":
+			logger.Error("give --store.postgres-dsn or --store.clickhouse-url, not both")
+			os.Exit(1)
 		case specs[0].Name != "" && *storeTarget != "":
 			logger.Error("--store.target is for --pg.dsn; with --config.targets the store uses the targets' names")
 			os.Exit(1)
 		case specs[0].Name == "" && !targets.ValidName(*storeTarget):
-			logger.Error("--store.postgres-dsn needs --store.target, a name for this server in the store: 1-63 letters, digits, '_', '.' or '-'", "value", *storeTarget)
+			logger.Error("the history store needs --store.target, a name for this server in the store: 1-63 letters, digits, '_', '.' or '-'", "value", *storeTarget)
 			os.Exit(1)
 		case *storeRetention < 0 || (*storeRetention > 0 && *storeRetention < time.Hour):
 			logger.Error("invalid flag: --store.retention must be 0 or at least 1h")
@@ -224,22 +229,23 @@ func main() {
 		}
 		if !runCheck(ctx, os.Stdout, specs, cfg, modules, check.Options{
 			Timeout: *timeout, RefreshInterval: *refreshInterval, Groups: groups,
-		}, *storeDSN, logger) {
+		}, *storeDSN, *storeClickHouse, logger) {
 			os.Exit(1)
 		}
 		return
 	}
 
 	var history *historyStore
-	if *storeDSN != "" {
-		backend, err := store.NewPostgres(*storeDSN, logger)
+	if *storeDSN != "" || *storeClickHouse != "" {
+		backend, kind, err := openStore(*storeDSN, *storeClickHouse, logger)
 		if err != nil {
-			logger.Error("invalid --store.postgres-dsn", "err", err)
+			logger.Error("invalid history store", "err", err)
 			os.Exit(1)
 		}
 		history = &historyStore{
 			writer:    store.New(backend, store.Config{Retention: *storeRetention}, logger),
 			name:      *storeTarget,
+			kind:      kind,
 			queryText: *storeText,
 		}
 	}
@@ -278,7 +284,7 @@ func main() {
 	if history != nil {
 		all.MustRegister(history.writer)
 		history.writer.Start()
-		logger.Info("writing history", "store", "postgres", "retention", *storeRetention, "query_text", *storeText)
+		logger.Info("writing history", "store", history.kind, "retention", *storeRetention, "query_text", *storeText)
 		defer func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -415,7 +421,24 @@ func (t *target) register(r prometheus.Registerer) {
 type historyStore struct {
 	writer    *store.Writer
 	name      string // of the --pg.dsn server
+	kind      string // for the log
 	queryText bool
+}
+
+// openStore returns the backend of whichever setting is not empty.
+func openStore(postgresDSN, clickHouseURL string, logger *slog.Logger) (store.Backend, string, error) {
+	if clickHouseURL != "" {
+		b, err := store.NewClickHouse(clickHouseURL)
+		if err != nil {
+			return nil, "", fmt.Errorf("--store.clickhouse-url: %w", err)
+		}
+		return b, "clickhouse", nil
+	}
+	b, err := store.NewPostgres(postgresDSN, logger)
+	if err != nil {
+		return nil, "", fmt.Errorf("--store.postgres-dsn: %w", err)
+	}
+	return b, "postgres", nil
 }
 
 // watch makes the collector of cfg write its buckets to the store, and
@@ -494,7 +517,7 @@ func newTarget(spec targets.Target, cfg collector.Config, modules *module.Select
 
 // runCheck checks every target, prints the findings and reports whether
 // the exporter would work with all of them.
-func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg collector.Config, modules *module.Selection, opts check.Options, storeDSN string, logger *slog.Logger) bool {
+func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg collector.Config, modules *module.Selection, opts check.Options, storeDSN, storeClickHouse string, logger *slog.Logger) bool {
 	ok := true
 	for i, spec := range specs {
 		var findings []check.Finding
@@ -515,6 +538,10 @@ func runCheck(ctx context.Context, w io.Writer, specs []targets.Target, cfg coll
 	if storeDSN != "" {
 		_, _ = fmt.Fprintln(w, "\nhistory store")
 		_ = check.Print(w, "", check.Store(ctx, storeDSN, opts.Timeout))
+	}
+	if storeClickHouse != "" {
+		_, _ = fmt.Fprintln(w, "\nhistory store")
+		_ = check.Print(w, "", check.ClickHouseStore(ctx, storeClickHouse, opts.Timeout))
 	}
 	return ok
 }

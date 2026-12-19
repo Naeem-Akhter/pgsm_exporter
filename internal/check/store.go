@@ -2,10 +2,14 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Naeem-Akhter/pgsm_exporter/internal/store"
 )
 
 // storeSQL reads what decides whether the exporter can write history:
@@ -70,6 +74,56 @@ func Store(ctx context.Context, dsn string, timeout time.Duration) []Finding {
 	case available && !tables:
 		add(Info, "TimescaleDB is available but not installed in this database; history goes to a plain table",
 			"CREATE EXTENSION timescaledb;   -- before the exporter creates its tables")
+	}
+	return out
+}
+
+// ClickHouseStore checks the database for --store.clickhouse-url, with
+// warnings as Store.
+func ClickHouseStore(ctx context.Context, rawURL string, timeout time.Duration) []Finding {
+	var out []Finding
+	add := func(l Level, msg, fix string) { out = append(out, Finding{l, msg, fix}) }
+
+	ch, err := store.NewClickHouse(rawURL)
+	if err != nil {
+		add(Warn, "invalid --store.clickhouse-url: "+err.Error(), "")
+		return out
+	}
+	defer ch.Close()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	version, user, err := ch.Server(ctx)
+	if err != nil {
+		fix := "Check the host and that the port is ClickHouse's HTTP port (8123, or 8443 with https)"
+		var se *store.ServerError
+		if errors.As(err, &se) {
+			fix = "Check the user and password in --store.clickhouse-url"
+		}
+		add(Warn, "cannot connect to the history store: "+err.Error(), fix)
+		return out
+	}
+	add(OK, fmt.Sprintf("connected to ClickHouse %s, database %s, as %s", version, ch.Database(), user), "")
+
+	tables, err := ch.Tables(ctx)
+	if err != nil {
+		add(Warn, "cannot check the history store: "+err.Error(), "")
+		return out
+	}
+	need := []string{"SELECT", "INSERT", "ALTER DELETE"}
+	if tables < 2 {
+		need = append(need, "CREATE TABLE")
+	}
+	missing, err := ch.MissingGrants(ctx, need...)
+	switch {
+	case err != nil:
+		add(Warn, "cannot check the privileges on the history store: "+err.Error(), "")
+	case len(missing) > 0:
+		add(Warn, fmt.Sprintf("user %s lacks %s on the database %s", user, strings.Join(missing, ", "), ch.Database()),
+			fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s; GRANT %s ON %[1]s.* TO %[3]s;", ch.Database(), strings.Join(missing, ", "), quote(user)))
+	case tables == 2:
+		add(OK, "the history tables exist and can be written to", "")
+	default:
+		add(OK, "the exporter will create the history tables when it starts", "")
 	}
 	return out
 }

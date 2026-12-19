@@ -1,10 +1,11 @@
 # Query history store
 
 Prometheus holds the top queries only, and the [comparison](compare.md)
-lives in the exporter's memory. With `--store.postgres-dsn` the exporter
-also writes **every** query of **every** completed bucket to a PostgreSQL
-database, for as long as you want. Grafana or psql can then answer what
-the metrics cannot: how a query outside the top N behaved last month.
+lives in the exporter's memory. With a history store the exporter also
+writes **every** query of **every** completed bucket to a database, for
+as long as you want: PostgreSQL, with or without TimescaleDB, or
+[ClickHouse](#clickhouse). Grafana or SQL can then answer what the
+metrics cannot: how a query outside the top N behaved last month.
 
 It is off by default, and without it nothing changes. The level of the
 flags is beta; the tables are alpha.
@@ -41,11 +42,12 @@ targets' names are used instead.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--store.postgres-dsn` | (none) | Where to write; env `PGSM_EXPORTER_STORE_POSTGRES_DSN` |
+| `--store.clickhouse-url` | (none) | Or write to ClickHouse; env `PGSM_EXPORTER_STORE_CLICKHOUSE_URL` |
 | `--store.target` | (none) | Name of the `--pg.dsn` server; env `PGSM_EXPORTER_STORE_TARGET` |
 | `--store.retention` | `720h` (30 days) | Delete older history; `0` keeps it forever |
 | `--store.query-text` | `false` | Also store the SQL text |
 
-In the Helm chart, set the variables in `extraEnv`, the DSN from a Secret,
+In the Helm chart, set the variables in `extraEnv`, the DSN or URL from a Secret,
 and the other flags in `extraArgs`.
 
 **Query text** can contain literal values, for example when
@@ -70,7 +72,68 @@ whole chunks, so up to a day more is kept. CI tests TimescaleDB 2.32.
 Expect one row per query that ran in a bucket: 500 active queries and
 1-minute buckets make up to 720,000 rows a day.
 
+## ClickHouse
+
+ClickHouse suits many servers and long retention. PostgreSQL is enough
+for a few servers, and one thing less to run if you don't have ClickHouse
+already.
+
+```sql
+CREATE DATABASE pgsm;
+CREATE USER pgsm_history IDENTIFIED BY 'secret';
+GRANT SELECT, INSERT, CREATE TABLE, ALTER DELETE ON pgsm.* TO pgsm_history;
+```
+
+```bash
+PGSM_EXPORTER_DSN='postgres://pgsm_exporter:secret@orders-db:5432/postgres' \
+PGSM_EXPORTER_STORE_CLICKHOUSE_URL='https://pgsm_history:secret@clickhouse:8443/pgsm' \
+pgsm_exporter --store.target=orders
+```
+
+It uses ClickHouse's HTTP interface (port 8123, or 8443 with TLS).
+Percent-encode special characters in the password. All other flags work
+as for PostgreSQL. CI tests ClickHouse 26.3 and 26.11. What differs:
+
+- The tables are in the database of the URL (`pgsm` if it names none), not
+  in a schema. `latency_bounds` is a column of `query_buckets`.
+- ClickHouse has no unique keys. The exporter skips rows that are stored
+  already, and the table is a `ReplacingMergeTree`, which removes any
+  duplicate when it merges data. Add `FINAL` after the table name where a
+  duplicate would matter, and always for `query_texts`.
+- Retention drops whole weeks, so up to a week more is kept.
+- The exporter creates only missing tables. On a cluster, create both
+  yourself with a `ReplicatedReplacingMergeTree` engine, the columns and
+  `ORDER BY` from [the source](https://github.com/Naeem-Akhter/pgsm_exporter/blob/main/internal/store/clickhouse.go),
+  and `PARTITION BY toMonday(bucket_start)`, which retention relies on.
+  This setup is not tested.
+
+```sql
+-- The 10 queries with the most execution time last week
+SELECT b.datname, b.queryid, sum(b.calls) AS n,
+       sum(b.exec_time_seconds) AS seconds, 1000 * seconds / n AS mean_ms,
+       left(any(t.query), 80) AS text
+FROM pgsm.query_buckets AS b FINAL
+LEFT JOIN (SELECT * FROM pgsm.query_texts FINAL) AS t
+    ON t.target = b.target AND t.datname = b.datname AND t.queryid = b.queryid
+WHERE b.target = 'orders' AND b.bucket_start > now() - INTERVAL 7 DAY
+GROUP BY b.datname, b.queryid
+ORDER BY seconds DESC
+LIMIT 10;
+
+-- Share of one query's calls that took longer than 100 ms, by hour
+SELECT toStartOfHour(bucket_start) AS hour,
+       sumIf(n, lower >= 0.1) / sum(n) AS slow
+FROM pgsm.query_buckets FINAL
+ARRAY JOIN latency_counts AS n, arrayPushFront(arrayPopBack(latency_bounds), 0) AS lower
+WHERE target = 'orders' AND queryid = 153335716861287082
+GROUP BY hour ORDER BY hour;
+```
+
 ## Tables
+
+These are the PostgreSQL tables; ClickHouse has the same columns, except
+as noted above.
+
 
 | Table | One row per | Contents |
 |---|---|---|
@@ -125,8 +188,7 @@ and are written in the background:
 
 - While the store is down or slow, the exporter keeps retrying. The queue
   holds 100,000 rows; beyond that the oldest are dropped and counted.
-- A bucket is written completely or not at all, and writing it again
-  changes nothing. After a restart the exporter writes the buckets that
+- A failed write is repeated, and writing a bucket again changes nothing. After a restart the exporter writes the buckets that
   pg_stat_monitor still retains again, which fills a short gap.
 - On shutdown it spends up to 5 seconds writing what is queued.
 

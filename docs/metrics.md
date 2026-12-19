@@ -36,7 +36,7 @@ The Stability column says how much a metric may change between releases; see the
 | `pgsm_exporter_last_scrape_duration_seconds` | gauge | stable | | Duration of the last scrape |
 | `pgsm_exporter_scrape_errors_total` | counter | stable | `stage` | Scrape errors by stage: `ping`, `version`, `settings`, `buckets` |
 | `pgsm_exporter_missed_buckets_total` | counter | stable | | Buckets overwritten before the exporter read them (see [Data loss](how-it-works.md#data-loss-window)) |
-| `pgsm_exporter_store_rows_written_total` | counter | alpha | | Rows added to the [history store](history.md); the `pgsm_exporter_store_*` metrics exist only with `--store.postgres-dsn` |
+| `pgsm_exporter_store_rows_written_total` | counter | alpha | | Rows added to the [history store](history.md); the `pgsm_exporter_store_*` metrics exist only with a store configured |
 | `pgsm_exporter_store_rows_dropped_total` | counter | alpha | | Rows lost because the store was down or slow for too long, or refused them |
 | `pgsm_exporter_store_errors_total` | counter | alpha | `operation` | Failed store operations: `init`, `write`, `query_text`, `restore`, `expire` |
 | `pgsm_exporter_store_queued_rows` | gauge | alpha | | Rows waiting to be written |
